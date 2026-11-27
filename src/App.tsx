@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Listen } from './components/Listen';
 import { Me } from './components/Me';
 import { Places } from './components/Places';
+import { Scanner } from './components/Scanner';
 import { Talk } from './components/Talk';
-import { deviceStatus, telemetry, type DeviceStatus } from './lib/ai';
+import { deviceStatus, type DeviceStatus } from './lib/ai';
 import { isConfigured } from './lib/firebase';
 import { speak } from './lib/speech';
-import { settingsStore } from './lib/store';
-import { Scanner } from './components/Scanner';
+import { addPhrase, phrasesStore, settingsStore } from './lib/store';
 
 type Tab = 'talk' | 'listen' | 'places' | 'me';
 const TABS: { id: Tab; label: string; key: string }[] = [
@@ -16,6 +16,10 @@ const TABS: { id: Tab; label: string; key: string }[] = [
   { id: 'places', label: 'Places', key: '3' },
   { id: 'me', label: 'Me', key: '4' },
 ];
+
+/** How a message came to be spoken. Only words the person wrote enter voice memory. */
+export type SayOpts = { authored?: boolean; taps?: number };
+export type SayFn = (text: string, opts?: SayOpts) => void;
 
 function useOnline() {
   const [on, setOn] = useState(navigator.onLine);
@@ -33,7 +37,6 @@ function useOnline() {
 }
 
 function HybridPill() {
-  const t = telemetry.use();
   const online = useOnline();
   const [status, setStatus] = useState<DeviceStatus>('unsupported');
   useEffect(() => {
@@ -41,118 +44,251 @@ function HybridPill() {
     const i = setInterval(() => deviceStatus().then(setStatus), 15000);
     return () => clearInterval(i);
   }, []);
-  const last = t.calls[0];
+  const local = status === 'available';
   return (
-    <div className="hybrid-pill" aria-live="polite">
-      <span className="seg">
-        <span className={`dot dot-${status === 'available' ? 'on_device' : 'off'}`} aria-hidden />
-        {status === 'available' ? 'Local model ready' : 'No local model'}
+    <div className="hybrid-pill">
+      <span className="seg" title={local ? 'Gemini Nano is ready in this browser' : 'No on-device model here; private details are held back from the cloud'}>
+        <span className={`dot dot-${local ? 'on_device' : 'off'}`} aria-hidden />
+        {local ? 'Private AI: on this device' : 'Private AI: not available here'}
       </span>
       <span className="seg">
         <span className={`dot dot-${online ? 'in_cloud' : 'off'}`} aria-hidden />
         {online ? 'Online' : 'Offline'}
       </span>
-      {last && (
-        <span className="seg last">
-          Last: {last.source === 'on_device' ? 'device' : 'cloud'} {last.ms} ms
-        </span>
-      )}
     </div>
   );
 }
 
 /** Big text for the person you're talking to: across a table, in a loud room, or for someone hard of hearing. */
-function PartnerView({ text, urgent, onClose }: { text: string; urgent: boolean; onClose: () => void }) {
+function PartnerView({
+  text,
+  urgent,
+  onClose,
+}: {
+  text: string;
+  urgent: boolean;
+  onClose: () => void;
+}) {
   const { flip } = settingsStore.use();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    addEventListener('keydown', onKey);
+    return () => {
+      removeEventListener('keydown', onKey);
+      opener?.focus?.();
+    };
+  }, [onClose]);
   return (
-    <div className={`partner ${urgent ? 'urgent' : ''}`} role="dialog" aria-label="Message for your partner" onClick={onClose}>
+    <div className={`partner ${urgent ? 'urgent' : ''}`} role="dialog" aria-modal="true" aria-label={urgent ? 'Emergency message' : 'Message for your partner'}>
       <p className={flip ? 'flipped' : ''}>{text}</p>
-      <div className="partner-actions" onClick={(e) => e.stopPropagation()}>
+      <div className="partner-actions">
         <button className="ghost" onClick={() => speak(text, undefined, { record: false })}>▶ Say again</button>
         <button className="ghost" onClick={() => settingsStore.set((s) => ({ ...s, flip: !s.flip }))}>
           ⟲ Flip for person opposite
         </button>
-        <button className="ghost" onClick={onClose}>Close</button>
+        <button className="ghost close" ref={closeRef} onClick={onClose}>
+          {urgent ? '■ Stop alarm' : 'Close'}
+        </button>
       </div>
     </div>
   );
 }
 
-const EMERGENCY = 'I need help. Please get someone right now. I cannot speak.';
+/**
+ * Emergency needs a deliberate action so a stray touch can't trigger it:
+ * pointer users hold for 0.8 s; keyboard and switch users press twice within 4 s.
+ */
+function EmergencyButton({ onTrigger }: { onTrigger: () => void }) {
+  const [armed, setArmed] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const disarm = useRef<number | undefined>(undefined);
+  const held = useRef(false);
+
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    clearTimeout(disarm.current);
+  }, []);
+
+  const startHold = () => {
+    held.current = false;
+    setHolding(true);
+    timer.current = window.setTimeout(() => {
+      held.current = true;
+      setHolding(false);
+      onTrigger();
+    }, 800);
+  };
+  const endHold = () => {
+    clearTimeout(timer.current);
+    setHolding(false);
+  };
+
+  return (
+    <button
+      className={`sos-btn ${holding ? 'holding' : ''} ${armed ? 'armed' : ''}`}
+      aria-label={armed ? 'Press again to call for help' : 'Emergency: hold, or press twice, to call for help'}
+      onPointerDown={(e) => {
+        if (e.pointerType !== 'mouse' || e.button === 0) startHold();
+      }}
+      onPointerUp={endHold}
+      onPointerLeave={endHold}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={(e) => {
+        // Keyboard and switch scanning produce clicks with detail 0: use press-twice.
+        if (e.detail !== 0) return;
+        if (armed) {
+          clearTimeout(disarm.current);
+          setArmed(false);
+          onTrigger();
+        } else {
+          setArmed(true);
+          disarm.current = window.setTimeout(() => setArmed(false), 4000);
+        }
+      }}
+    >
+      <span className="sos-icon" aria-hidden>!</span>
+      <span className="sos-label">{armed ? 'Press again' : holding ? 'Keep holding…' : 'Help'}</span>
+    </button>
+  );
+}
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('talk');
   const [message, setMessage] = useState('');
   const startedAt = useRef<number | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState('');
   const [partner, setPartner] = useState<{ text: string; urgent: boolean } | null>(null);
-  const { dark } = settingsStore.use();
+  const alarm = useRef<number | undefined>(undefined);
+  const settings = settingsStore.use();
+  const phrases = phrasesStore.use();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  // An AI suggestion put in the speak bar to check: spoken unchanged it is not the person's own words.
+  const previewed = useRef('');
+  const preview = (t: string) => {
+    previewed.current = t;
+    markStart();
+    setMessage(t);
+    document.getElementById('msg')?.focus();
+  };
+  const sayBar = () => {
+    const m = message.trim();
+    if (!m) return;
+    say(m, { authored: m !== previewed.current.trim(), taps: m === previewed.current.trim() ? 2 : m.length });
+    previewed.current = '';
+  };
+
   useEffect(() => {
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  }, [dark]);
+    document.documentElement.dataset.theme = settings.dark ? 'dark' : 'light';
+  }, [settings.dark]);
 
   const markStart = () => {
     if (startedAt.current === null) startedAt.current = Date.now();
   };
 
-  const say = (text: string) => {
-    speak(text, startedAt.current ?? undefined);
+  const say: SayFn = (text, opts = {}) => {
+    stopAlarm();
+    speak(text, startedAt.current ?? undefined, opts);
     startedAt.current = null;
     setFlash(text);
+    setAnnounce(`Said: ${text}`);
     setMessage('');
   };
 
+  function stopAlarm() {
+    clearInterval(alarm.current);
+    alarm.current = undefined;
+  }
+
   const emergency = () => {
-    speak(EMERGENCY, undefined, { record: false });
-    setTimeout(() => speak(EMERGENCY, undefined, { record: false }), 4500);
-    setPartner({ text: EMERGENCY, urgent: true });
+    const text = settings.emergencyText || 'I need help.';
+    stopAlarm();
+    speak(text, undefined, { record: false });
+    // Keep repeating until the person (or someone helping) stops it.
+    alarm.current = window.setInterval(() => speak(text, undefined, { record: false }), 7000);
+    setPartner({ text, urgent: true });
   };
+
+  const closePartner = () => {
+    stopAlarm();
+    window.speechSynthesis?.cancel();
+    setPartner(null);
+  };
+
+  useEffect(() => () => stopAlarm(), []);
 
   useEffect(() => {
     if (!flash) return;
-    const t = setTimeout(() => setFlash(null), 6000);
+    const t = setTimeout(() => setFlash(null), 8000);
     return () => clearTimeout(t);
   }, [flash]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && TABS.some((t) => t.key === e.key)) {
+      const t = e.target as HTMLElement;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if (e.altKey && TABS.some((x) => x.key === e.key)) {
         e.preventDefault();
-        setTab(TABS.find((t) => t.key === e.key)!.id);
+        setTab(TABS.find((x) => x.key === e.key)!.id);
       }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, []);
 
+  const onTabKey = (e: React.KeyboardEvent, i: number) => {
+    let j = -1;
+    if (e.key === 'ArrowRight') j = (i + 1) % TABS.length;
+    if (e.key === 'ArrowLeft') j = (i - 1 + TABS.length) % TABS.length;
+    if (e.key === 'Home') j = 0;
+    if (e.key === 'End') j = TABS.length - 1;
+    if (j < 0) return;
+    e.preventDefault();
+    setTab(TABS[j].id);
+    tabRefs.current[j]?.focus();
+  };
+
+  const saved = flash ? phrases.items.some((p) => p.text === flash) : false;
+
   return (
     <div className="app">
+      <h1 className="sr-only">Utter — a voice for people who can’t speak aloud</h1>
       <header className="top">
         <div className="brand">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="28" height="28"><path d="M6 9a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-6l-6 5v-5a5 5 0 0 1-3-4.6z" fill="currentColor"/><path d="M12 12.5h8M12 16h5" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/></svg>
           </span>
           <span className="name">Utter</span>
+          <span className="tagline">Tap a few words. Utter says the whole sentence.</span>
         </div>
         <HybridPill />
       </header>
 
-      {!isConfigured && (
-        <div className="setup" role="alert">
+      {!isConfigured && import.meta.env.DEV && (
+        <div className="setup">
           <b>Firebase isn’t connected yet.</b> Copy <code>.env.example</code> to <code>.env.local</code>, add your Firebase web
           config, and restart. Quick phrases and speech already work offline.
         </div>
       )}
 
+      <div className="sr-only" role="status" aria-live="polite">{announce}</div>
+
       <Scanner />
-      {partner && <PartnerView text={partner.text} urgent={partner.urgent} onClose={() => setPartner(null)} />}
+      {partner && <PartnerView text={partner.text} urgent={partner.urgent} onClose={closePartner} />}
 
       <div className="speakbar" data-scan-group>
+        <EmergencyButton onTrigger={emergency} />
         <label htmlFor="msg" className="sr-only">Message to speak</label>
         <textarea
           id="msg"
           rows={1}
-          value={flash && !message ? '' : message}
+          value={message}
           placeholder={flash ? `Said: “${flash}”` : 'Your sentence appears here — or type it yourself'}
           onChange={(e) => {
             markStart();
@@ -161,28 +297,47 @@ export default function App() {
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              if (message.trim()) say(message);
+              sayBar();
             }
           }}
         />
         {flash && !message && (
-          <button className="ghost show" onClick={() => setPartner({ text: flash, urgent: false })} title="Show in big text">
-            ⛶ Show
-          </button>
+          <>
+            <button className="ghost show" onClick={() => setPartner({ text: flash, urgent: false })} title="Show in big text">
+              Show big
+            </button>
+            <button
+              className="ghost show"
+              disabled={saved}
+              onClick={() => {
+                addPhrase(flash);
+                setAnnounce('Saved to My phrases');
+              }}
+            >
+              {saved ? '★ Saved' : '☆ Save'}
+            </button>
+          </>
         )}
-        <button className="speak" onClick={() => message.trim() && say(message)} disabled={!message.trim()}>
+        <button className="speak" onClick={sayBar} disabled={!message.trim()}>
           Speak
         </button>
       </div>
 
       <nav className="tabs" role="tablist" aria-label="Sections" data-scan-group>
-        {TABS.map((t) => (
+        {TABS.map((t, i) => (
           <button
             key={t.id}
+            ref={(el) => {
+              tabRefs.current[i] = el;
+            }}
+            id={`tab-${t.id}`}
             role="tab"
             aria-selected={tab === t.id}
+            aria-controls={`panel-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
             className={tab === t.id ? 'active' : ''}
             onClick={() => setTab(t.id)}
+            onKeyDown={(e) => onTabKey(e, i)}
             title={`Alt+${t.key}`}
           >
             {t.label}
@@ -190,15 +345,16 @@ export default function App() {
         ))}
       </nav>
 
-      <main>
-        {tab === 'talk' && <Talk onSpeak={say} onEdit={setMessage} markStart={markStart} onEmergency={emergency} />}
-        {tab === 'listen' && <Listen onSpeak={say} onEdit={setMessage} markStart={markStart} />}
+      <main id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === 'talk' && <Talk onSpeak={say} onEdit={preview} markStart={markStart} />}
+        {tab === 'listen' && <Listen onSpeak={say} onEdit={preview} markStart={markStart} />}
         {tab === 'places' && <Places onSpeak={say} />}
         {tab === 'me' && <Me />}
       </main>
 
       <footer className="foot">
-        Utter is a free, open-source voice for people who can’t speak aloud. Built on Firebase AI Logic hybrid inference.
+        Utter is a free, open-source communication aid built on Firebase AI Logic hybrid inference. It is not a replacement for a
+        clinically prescribed AAC system.
       </footer>
     </div>
   );

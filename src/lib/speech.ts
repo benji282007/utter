@@ -1,7 +1,16 @@
 import { addTurn, historyStore, profileStore, remember } from './store';
 
+export type SpeakOpts = {
+  /** false: speak only (emergency, replays). Nothing is logged. */
+  record?: boolean;
+  /** true when the person wrote or edited the words themselves (not a raw AI pick). Only these enter voice memory. */
+  authored?: boolean;
+  /** Taps/keystrokes it took to build this message, for the keystroke-savings metric. */
+  taps?: number;
+};
+
 /** Speech out uses the browser's local voices, so speaking works fully offline. */
-export function speak(text: string, startedAt?: number, opts: { record?: boolean } = {}) {
+export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
   const t = text.trim();
   if (!t) return;
   const synth = window.speechSynthesis;
@@ -15,13 +24,27 @@ export function speak(text: string, startedAt?: number, opts: { record?: boolean
     synth.speak(u);
   }
   if (opts.record === false) return;
-  addTurn({ who: "me", text: t });
-  remember(t);
+  addTurn({ who: 'me', text: t });
+  if (opts.authored) remember(t);
+  // Keystroke savings rate: 1 - (taps used / characters it would take to spell the message).
+  const saving = opts.taps && opts.taps > 0 ? Math.max(0, 1 - opts.taps / t.length) : null;
   historyStore.set((s) => ({
     ...s,
     spoken: s.spoken + 1,
     msToSpeak: startedAt ? [...s.msToSpeak, Date.now() - startedAt].slice(-50) : s.msToSpeak,
+    savings: saving !== null ? [...(s.savings ?? []), saving].slice(-50) : s.savings ?? [],
   }));
+}
+
+/** Short, quiet cue for auditory scanning. Does not log anything. */
+export function cue(text: string) {
+  const synth = window.speechSynthesis;
+  if (!synth) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.volume = 0.5;
+  u.rate = 1.3;
+  synth.speak(u);
 }
 
 export function voices(): SpeechSynthesisVoice[] {
@@ -40,36 +63,94 @@ type Rec = {
   onend: (() => void) | null;
   onerror: ((e: { error: string }) => void) | null;
 };
+type RecCtor = (new () => Rec) & { available?: (o: { langs: string[]; processLocally: boolean }) => Promise<string> };
+
+let lastLocal = false;
+/** Whether the most recent recognition ran on this device (true) or may have used Google's servers (false). */
+export function isLocalRecognition() {
+  return lastLocal;
+}
 
 export function speechRecognitionSupported() {
   const w = window as unknown as Record<string, unknown>;
   return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
 }
 
-/** Listens to the conversation partner. Asks Chrome for on-device recognition where supported. */
+/**
+ * Listens to the conversation partner. Uses Chrome's on-device recognition when the language pack is
+ * installed; otherwise falls back to the browser's default (which may use a server). Returns a stop
+ * function synchronously; it is safe to call at any time.
+ */
 export function listen(onText: (text: string, final: boolean) => void, onEnd: (err?: string) => void) {
-  const w = window as unknown as Record<string, new () => Rec>;
+  const w = window as unknown as Record<string, RecCtor>;
   const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
   if (!Ctor) {
     onEnd('unsupported');
     return () => {};
   }
-  const rec = new Ctor();
-  rec.continuous = false;
-  rec.interimResults = true;
-  rec.lang = 'en-US';
-  if ('processLocally' in rec) rec.processLocally = true;
-  rec.onresult = (e) => {
-    let text = '';
-    let final = false;
-    for (let i = 0; i < e.results.length; i++) {
-      text += e.results[i][0].transcript;
-      if (e.results[i].isFinal) final = true;
-    }
-    onText(text, final);
+  let active: Rec | null = null;
+  let stopped = false;
+  let ended = false;
+  const finish = (err?: string) => {
+    if (ended) return;
+    ended = true;
+    onEnd(err);
   };
-  rec.onerror = (e) => onEnd(e.error);
-  rec.onend = () => onEnd();
-  rec.start();
-  return () => rec.stop();
+
+  const start = (local: boolean, retried: boolean) => {
+    if (stopped) return finish();
+    const rec = new Ctor();
+    active = rec;
+    rec.continuous = false;
+    rec.interimResults = true;
+    rec.lang = 'en-US';
+    if (local) rec.processLocally = true;
+    lastLocal = local;
+    let failedLocal = false;
+    rec.onresult = (e) => {
+      let text = '';
+      let final = false;
+      for (let i = 0; i < e.results.length; i++) {
+        text += e.results[i][0].transcript;
+        if (e.results[i].isFinal) final = true;
+      }
+      onText(text, final);
+    };
+    rec.onerror = (e) => {
+      if (local && !retried && (e.error === 'language-not-supported' || e.error === 'service-not-allowed')) {
+        failedLocal = true;
+        return;
+      }
+      finish(e.error);
+    };
+    rec.onend = () => {
+      if (failedLocal && !stopped) start(false, true);
+      else finish();
+    };
+    try {
+      rec.start();
+    } catch {
+      finish('start-failed');
+    }
+  };
+
+  (async () => {
+    let local = false;
+    try {
+      if (typeof Ctor.available === 'function')
+        local = (await Ctor.available({ langs: ['en-US'], processLocally: true })) === 'available';
+    } catch {
+      local = false;
+    }
+    start(local, false);
+  })();
+
+  return () => {
+    stopped = true;
+    try {
+      active?.stop();
+    } catch {
+      /* not started */
+    }
+  };
 }

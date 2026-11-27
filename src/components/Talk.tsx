@@ -1,21 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
-import { NoModelError, runOptions } from '../lib/ai';
+import type { SayFn } from '../App';
+import { EmptyResultError, NoModelError, runOptions } from '../lib/ai';
 import { expandPrompt, type Tone } from '../lib/prompts';
-import { memoryStore, toneStore, topPhrases } from '../lib/store';
+import { phrasesStore, toneStore } from '../lib/store';
 import { Suggestions, type SuggestState } from './Suggestions';
 
 /**
- * Core vocabulary, colour-coded with the Fitzgerald Key used on most AAC boards, so people who
- * already use AAC (and their speech therapists) recognise the layout instantly.
+ * Core vocabulary: the high-frequency words that make up most of everyday speech, colour-coded with
+ * the Fitzgerald Key used on most AAC boards. Every word has a fixed position at every screen width,
+ * so motor memory stays reliable.
  */
 type Kind = 'people' | 'verb' | 'desc' | 'question' | 'noun' | 'social';
 const W = (w: string, k: Kind) => ({ w, k });
 const CORE_ROWS = [
-  [W('I', 'people'), W('you', 'people'), W('we', 'people'), W('family', 'people'), W('want', 'verb'), W('need', 'verb'), W('go', 'verb'), W('stop', 'verb'), W('help', 'verb'), W('like', 'verb')],
-  [W('eat', 'verb'), W('drink', 'verb'), W('feel', 'verb'), W('don’t', 'social'), W('more', 'desc'), W('good', 'desc'), W('bad', 'desc'), W('tired', 'desc'), W('cold', 'desc'), W('hot', 'desc')],
-  [W('what', 'question'), W('where', 'question'), W('when', 'question'), W('who', 'question'), W('water', 'noun'), W('bathroom', 'noun'), W('pain', 'noun'), W('home', 'noun'), W('music', 'noun'), W('phone', 'noun')],
+  [W('I', 'people'), W('you', 'people'), W('it', 'people'), W('that', 'people'), W('my', 'people'), W('me', 'people'), W('we', 'people'), W('he', 'people'), W('she', 'people'), W('they', 'people')],
+  [W('want', 'verb'), W('need', 'verb'), W('like', 'verb'), W('go', 'verb'), W('get', 'verb'), W('do', 'verb'), W('make', 'verb'), W('put', 'verb'), W('look', 'verb'), W('help', 'verb')],
+  [W('is', 'verb'), W('can', 'verb'), W('feel', 'verb'), W('eat', 'verb'), W('drink', 'verb'), W('open', 'verb'), W('stop', 'verb'), W('more', 'desc'), W('finished', 'desc'), W('again', 'desc')],
+  [W('not', 'social'), W('don’t', 'social'), W('in', 'social'), W('on', 'social'), W('up', 'social'), W('here', 'social'), W('good', 'desc'), W('bad', 'desc'), W('what', 'question'), W('where', 'question')],
 ];
-const KIND_OF = new Map(CORE_ROWS.flat().map(({ w, k }) => [w.toLowerCase(), k]));
+const FRINGE = [
+  W('water', 'noun'), W('food', 'noun'), W('bathroom', 'noun'), W('bed', 'noun'), W('pain', 'noun'), W('medicine', 'noun'), W('doctor', 'noun'), W('family', 'noun'),
+  W('home', 'noun'), W('outside', 'noun'), W('TV', 'noun'), W('music', 'noun'), W('phone', 'noun'), W('tired', 'desc'), W('hot', 'desc'), W('cold', 'desc'),
+  W('when', 'question'), W('who', 'question'), W('why', 'question'), W('how', 'question'),
+];
+const KIND_OF = new Map([...CORE_ROWS.flat(), ...FRINGE].map(({ w, k }) => [w.toLowerCase(), k]));
 const kindOf = (w: string): Kind => KIND_OF.get(w.toLowerCase()) ?? 'social';
 
 const LEGEND: [Kind, string][] = [
@@ -27,7 +35,9 @@ const LEGEND: [Kind, string][] = [
   ['social', 'Little words'],
 ];
 
-const QUICK: { t: string; cls?: string; icon?: string }[] = [
+const LETTERS = ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz'];
+
+const QUICK: { t: string; cls?: string; icon: string }[] = [
   { t: 'Yes', cls: 'yes', icon: '✓' },
   { t: 'No', cls: 'no', icon: '✕' },
   { t: 'Wait, I’m typing', icon: '…' },
@@ -38,39 +48,30 @@ const QUICK: { t: string; cls?: string; icon?: string }[] = [
 
 const TONE_LABELS: Record<Tone, string> = { natural: 'Natural', polite: 'Polite', urgent: 'Urgent', funny: 'Funny' };
 
-export function Talk({
-  onSpeak,
-  onEdit,
-  markStart,
-  onEmergency,
-}: {
-  onSpeak: (t: string) => void;
-  onEdit: (t: string) => void;
-  markStart: () => void;
-  onEmergency: () => void;
-}) {
+export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (t: string) => void; markStart: () => void }) {
   const [tokens, setTokens] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
   const [state, setState] = useState<SuggestState>({ kind: 'idle' });
+  const [panel, setPanel] = useState<'core' | 'more' | 'abc'>('core');
   const { tone } = toneStore.use();
-  memoryStore.use();
-  const usual = topPhrases(10).filter((p) => !QUICK.some((q) => q.t === p)).slice(0, 4);
+  const phrases = phrasesStore.use();
   const seq = useRef(0);
+  const taps = useRef(0);
   const keywords = [...tokens, draft.trim()].filter(Boolean).join(' ');
 
-  // Predict as they compose: debounce, drop stale answers, re-run when tone changes.
+  // Predict as they compose. Every change bumps the sequence so stale answers are dropped.
   useEffect(() => {
+    const n = ++seq.current;
     if (!keywords) {
       setState({ kind: 'idle' });
       return;
     }
-    const n = ++seq.current;
     const t = setTimeout(async () => {
       setState({ kind: 'loading' });
       try {
         const r = await runOptions(expandPrompt(keywords));
         if (n !== seq.current) return;
-        setState({ kind: 'ready', options: r.value, source: r.source, ms: r.ms, gated: r.gated });
+        setState({ kind: 'ready', options: r.value, source: r.source, ms: r.ms, gated: r.gated, forInput: keywords });
       } catch (e) {
         if (n !== seq.current) return;
         console.warn(e);
@@ -78,35 +79,66 @@ export function Talk({
           kind: 'error',
           message:
             e instanceof NoModelError
-              ? 'You’re offline and the on-device model isn’t ready. Quick phrases and saved boards still work.'
-              : 'Couldn’t predict right now. You can still say exactly what you typed.',
+              ? 'You’re offline and the on-device model isn’t ready. Quick phrases and My phrases still work.'
+              : e instanceof EmptyResultError
+                ? 'No good sentence for those words yet — add a word, or say them as they are.'
+                : 'Couldn’t predict right now. You can still say exactly what you typed.',
         });
       }
     }, 350);
     return () => clearTimeout(t);
   }, [keywords, tone]);
 
-  const add = (w: string) => {
+  const tap = () => {
     if (!keywords) markStart();
+    taps.current += 1;
+  };
+
+  const add = (w: string) => {
+    tap();
     setTokens((s) => [...s, w]);
   };
 
   const reset = () => {
     setTokens([]);
     setDraft('');
+    taps.current = 0;
   };
 
-  const say = (t: string) => {
-    onSpeak(t);
+  // A tapped AI suggestion: spoken, but not counted as the person's own words.
+  const sayPick = (t: string) => {
+    onSpeak(t, { authored: false, taps: taps.current + 1 });
     reset();
   };
+  const sayAsIs = () => {
+    onSpeak(keywords, { authored: true, taps: taps.current + 1 });
+    reset();
+  };
+
+  const letter = (ch: string) => {
+    tap();
+    setDraft((d) => d + ch);
+  };
+  const commitDraft = () => {
+    if (!draft.trim()) return;
+    setTokens((s) => [...s, draft.trim()]);
+    setDraft('');
+  };
+
+  const grid = (words: { w: string; k: Kind }[][]) =>
+    words.map((row, i) => (
+      <div className="core-row" key={i} data-scan-group>
+        {row.map(({ w, k }) => (
+          <button key={w} className={`word fk-${k}`} onClick={() => add(w)}>
+            {w}
+          </button>
+        ))}
+      </div>
+    ));
 
   return (
     <section className="panel" aria-label="Talk">
       <div className="quick-tiles" role="group" aria-label="Quick phrases" data-scan-group>
-        <button className="qtile sos" onClick={onEmergency}>
-          <span className="qicon" aria-hidden>!</span>Help / Emergency
-        </button>
         {QUICK.map((q) => (
           <button key={q.t} className={`qtile ${q.cls ?? ''}`} onClick={() => onSpeak(q.t)}>
             <span className="qicon" aria-hidden>{q.icon}</span>
@@ -115,30 +147,27 @@ export function Talk({
         ))}
       </div>
 
-      {usual.length > 0 && (
-        <div className="usual" role="group" aria-label="Your usual phrases" data-scan-group>
-          <span className="row-label">★ Your usual</span>
+      <div className="usual" role="group" aria-label="My phrases" data-scan-group>
+        <span className="row-label">★ My phrases</span>
+        {phrases.items.length === 0 ? (
+          <p className="hint small">Say something, then tap ☆ Save in the speak bar to keep it here. Arrange them in Me.</p>
+        ) : (
           <div className="usual-cards">
-            {usual.map((q) => (
-              <button key={q} className="usual-card" onClick={() => onSpeak(q)}>
-                “{q}”
+            {phrases.items.map((p) => (
+              <button key={p.id} className="usual-card" onClick={() => onSpeak(p.text, { authored: true })}>
+                {p.text}
               </button>
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="builder card-flat">
         <div className="builder-row" data-scan-group>
           <span className="row-label">Your words</span>
           <div className="tokens">
             {tokens.map((t, i) => (
-              <button
-                key={`${t}-${i}`}
-                className={`token fk-${kindOf(t)}`}
-                onClick={() => setTokens((s) => s.filter((_, j) => j !== i))}
-                aria-label={`Remove ${t}`}
-              >
+              <button key={`${t}-${i}`} className={`token fk-${kindOf(t)}`} onClick={() => setTokens((s) => s.filter((_, j) => j !== i))} aria-label={`Remove ${t}`}>
                 {t} <span aria-hidden>×</span>
               </button>
             ))}
@@ -147,10 +176,10 @@ export function Talk({
               id="kw"
               className="kw"
               value={draft}
-              placeholder={tokens.length ? 'add a word…' : 'Tap words below or type — “water cold please”'}
+              placeholder={tokens.length ? 'add a word…' : 'Tap words below or type — “want water cold”'}
               autoComplete="off"
               onChange={(e) => {
-                if (!keywords) markStart();
+                tap();
                 const v = e.target.value;
                 // A space or comma turns the typed word into a chip.
                 if (/[ ,]$/.test(v) && v.trim()) {
@@ -160,16 +189,14 @@ export function Talk({
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Backspace' && !draft && tokens.length) setTokens((s) => s.slice(0, -1));
-                if (e.key === 'Enter' && keywords) {
-                  if (state.kind === 'ready' && state.options[0]) say(state.options[0]);
-                  else say(keywords);
-                }
+                // Enter says exactly what was typed. AI sentences are only spoken when chosen.
+                if (e.key === 'Enter' && keywords) sayAsIs();
               }}
             />
           </div>
           {keywords && (
             <>
-              <button className="ghost" onClick={() => say(keywords)} title="Say exactly these words">
+              <button className="ghost" onClick={sayAsIs} title="Say exactly these words">
                 Say as is
               </button>
               <button className="ghost" onClick={reset} aria-label="Clear words">
@@ -181,13 +208,7 @@ export function Talk({
         <div className="tones" role="radiogroup" aria-label="Tone" data-scan-group>
           <span className="row-label">Tone</span>
           {(Object.keys(TONE_LABELS) as Tone[]).map((t) => (
-            <button
-              key={t}
-              role="radio"
-              aria-checked={tone === t}
-              className={`tone ${tone === t ? 'on' : ''} tone-${t}`}
-              onClick={() => toneStore.set({ tone: t })}
-            >
+            <button key={t} role="radio" aria-checked={tone === t} className={`tone ${tone === t ? 'on' : ''} tone-${t}`} onClick={() => toneStore.set({ tone: t })}>
               {TONE_LABELS[t]}
             </button>
           ))}
@@ -195,32 +216,52 @@ export function Talk({
       </div>
 
       <div data-scan-group>
+        {state.kind === 'idle' && !keywords && (
+          <button className="try" onClick={() => { markStart(); taps.current = 3; setTokens(['want', 'water', 'cold']); }}>
+            ▶ Try it: <b>want</b> <b>water</b> <b>cold</b>
+          </button>
+        )}
         <Suggestions
           state={state}
-          onSpeak={say}
-          onEdit={(t) => {
+          onSpeak={sayPick}
+          onPreview={(t) => {
             onEdit(t);
             reset();
           }}
-          emptyHint="Start with a few words. Utter turns them into full sentences in your voice — usually before you can lift your finger."
+          emptyHint="Tap a few words and Utter suggests full sentences. Nothing is said until you choose."
         />
       </div>
 
-      <div className="core" role="group" aria-label="Core words">
-        <div className="legend" aria-hidden>
-          {LEGEND.map(([k, l]) => (
-            <span key={k} className={`lg lg-${k}`}>{l}</span>
-          ))}
-        </div>
-        {CORE_ROWS.map((row, i) => (
-          <div className="core-row" key={i} data-scan-group>
-            {row.map(({ w, k }) => (
-              <button key={w} className={`word fk-${k}`} onClick={() => add(w)}>
-                {w}
-              </button>
+      <div className="core" role="group" aria-label="Words">
+        <div className="core-head">
+          <div className="seg-tabs" role="radiogroup" aria-label="Word board" data-scan-group>
+            <button role="radio" aria-checked={panel === 'core'} className={panel === 'core' ? 'on' : ''} onClick={() => setPanel('core')}>Core words</button>
+            <button role="radio" aria-checked={panel === 'more'} className={panel === 'more' ? 'on' : ''} onClick={() => setPanel('more')}>More words</button>
+            <button role="radio" aria-checked={panel === 'abc'} className={panel === 'abc' ? 'on' : ''} onClick={() => setPanel('abc')}>ABC spell</button>
+          </div>
+          <div className="legend" aria-hidden>
+            {LEGEND.map(([k, l]) => (
+              <span key={k} className={`lg lg-${k}`}>{l}</span>
             ))}
           </div>
-        ))}
+        </div>
+        {panel === 'core' && grid(CORE_ROWS)}
+        {panel === 'more' && grid([FRINGE.slice(0, 10), FRINGE.slice(10, 20)])}
+        {panel === 'abc' && (
+          <>
+            {LETTERS.map((row) => (
+              <div className="core-row letters" key={row} data-scan-group>
+                {row.split('').map((ch) => (
+                  <button key={ch} className="word key" onClick={() => letter(ch)}>{ch}</button>
+                ))}
+              </div>
+            ))}
+            <div className="core-row letters" data-scan-group>
+              <button className="word key wide" onClick={commitDraft} disabled={!draft.trim()}>Add word ␣</button>
+              <button className="word key" onClick={() => setDraft((d) => d.slice(0, -1))} disabled={!draft} aria-label="Delete letter">⌫</button>
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

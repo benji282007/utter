@@ -1,13 +1,17 @@
 import { useEffect, useRef } from 'react';
+import { cue } from '../lib/speech';
 import { settingsStore } from '../lib/store';
 
 /**
- * Switch scanning: lets someone who can only press one button (a head switch, a sip-and-puff, the
- * space bar, a single big button) use the whole app. Utter highlights each row in turn; one press
- * picks the row, then it steps through that row's buttons; a second press activates the button.
+ * Switch scanning: lets someone who can only press one or two buttons (a head switch, sip-and-puff,
+ * the space bar) use the whole app. Rows light up in turn; one press opens a row, the next picks a
+ * button. Each row ends with a "back" stop so a wrong row costs one press, not a full cycle.
  *
- * Rows are any element marked data-scan-group. Works across every tab with no per-screen code.
+ * One switch: Space (or Enter) selects, the timer moves. Two switches: Space moves, Enter selects.
+ * Rows are any element marked data-scan-group. An open dialog is scanned on its own.
  */
+const BACK = '__back__';
+
 export function Scanner() {
   const s = settingsStore.use();
   const state = useRef<{ level: 'group' | 'item'; i: number; loops: number; group: HTMLElement | null }>({
@@ -16,6 +20,7 @@ export function Scanner() {
     loops: 0,
     group: null,
   });
+  const backRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!s.scanning) return;
@@ -23,47 +28,65 @@ export function Scanner() {
     st.level = 'group';
     st.i = -1;
     st.group = null;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const visible = (el: HTMLElement) => el.offsetParent !== null || el.getClientRects().length > 0;
     const items = (g: HTMLElement) =>
       [...g.querySelectorAll<HTMLElement>('button:not(:disabled), [data-scan-item]')].filter(visible);
-    // Only rows that contain something to press; inside an open dialog, only the dialog.
     const groups = () => {
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
       if (dialog) return [dialog];
       return [...document.querySelectorAll<HTMLElement>('[data-scan-group]')].filter((g) => visible(g) && items(g).length > 0);
     };
+    // Item level ends with a virtual "back" stop.
+    const list = (): (HTMLElement | typeof BACK)[] =>
+      st.level === 'group' ? groups() : st.group ? [...items(st.group), BACK] : [];
 
-    const clear = () => document.querySelectorAll('.scan-focus').forEach((e) => e.classList.remove('scan-focus'));
-    const current = () => (st.level === 'group' ? groups() : st.group ? items(st.group) : []);
+    const clear = () => {
+      document.querySelectorAll('.scan-focus').forEach((e) => e.classList.remove('scan-focus'));
+      backRef.current?.classList.remove('show');
+    };
+    const label = (el: HTMLElement) =>
+      el.getAttribute('aria-label') || el.textContent?.trim().slice(0, 40) || '';
+
+    const highlight = () => {
+      clear();
+      const el = list()[st.i];
+      if (!el) return;
+      if (el === BACK) {
+        backRef.current?.classList.add('show');
+        if (s.scanAudio) cue('back');
+        return;
+      }
+      el.classList.add('scan-focus');
+      el.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+      if (s.scanAudio) cue(st.level === 'group' ? label(el).split(' ').slice(0, 3).join(' ') : label(el));
+    };
 
     const step = () => {
-      const list = current();
-      if (!list.length) {
+      const l = list();
+      if (!l.length) {
         st.level = 'group';
         st.i = -1;
         return;
       }
-      st.i = (st.i + 1) % list.length;
+      st.i = (st.i + 1) % l.length;
       if (st.i === 0 && st.level === 'item' && ++st.loops > 1) {
-        // Nothing picked after two passes: go back up to rows.
         st.level = 'group';
         st.i = 0;
         st.loops = 0;
       }
-      clear();
-      const el = current()[st.i];
-      if (el) {
-        el.classList.add('scan-focus');
-        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }
+      highlight();
     };
 
-    const press = () => {
-      const list = current();
-      const el = list[st.i];
+    const select = () => {
+      const el = list()[st.i];
       if (!el) return;
-      if (st.level === 'group') {
+      if (el === BACK) {
+        st.level = 'group';
+        st.i = -1;
+        step();
+      } else if (st.level === 'group') {
         st.group = el;
         st.level = 'item';
         st.i = -1;
@@ -74,41 +97,60 @@ export function Scanner() {
         el.click();
         st.level = 'group';
         st.i = -1;
+        // Give the UI a moment to update, then start from the first row again.
+        setTimeout(step, 60);
       }
       restart();
     };
 
-    let timer = setInterval(step, s.scanMs);
+    let timer: number | undefined;
     const restart = () => {
       clearInterval(timer);
-      timer = setInterval(step, s.scanMs);
+      if (!s.twoSwitch) timer = window.setInterval(step, s.scanMs);
     };
 
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!e.repeat) press();
-      }
+      const isMove = s.twoSwitch && e.key === ' ';
+      const isSelect = s.twoSwitch ? e.key === 'Enter' : e.key === ' ' || e.key === 'Enter';
+      if (!isMove && !isSelect) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return; // ignore held keys (tremor)
+      if (isMove) step();
+      else select();
     };
     addEventListener('keydown', onKey, true);
-    step();
+    // Short pause before the first highlight so the person can get ready.
+    const first = window.setTimeout(() => {
+      step();
+      restart();
+    }, 800);
     return () => {
+      clearTimeout(first);
       clearInterval(timer);
       removeEventListener('keydown', onKey, true);
       clear();
     };
-  }, [s.scanning, s.scanMs]);
+  }, [s.scanning, s.scanMs, s.twoSwitch, s.scanAudio]);
 
   if (!s.scanning) return null;
   return (
-    <div className="scan-hint" role="status">
-      Switch scanning on · press <kbd>Space</kbd> to pick
-      <button className="ghost small" onClick={() => settingsStore.set((x) => ({ ...x, scanning: false }))}>
-        Turn off
-      </button>
-    </div>
+    <>
+      <div ref={backRef} className="scan-back" aria-hidden>
+        ↩ Back to rows
+      </div>
+      <div className="scan-hint" role="status">
+        {s.twoSwitch ? (
+          <>Scanning · <kbd>Space</kbd> moves, <kbd>Enter</kbd> chooses</>
+        ) : (
+          <>Scanning · press <kbd>Space</kbd> to choose</>
+        )}
+        <button className="ghost small" onClick={() => settingsStore.set((x) => ({ ...x, scanning: false }))}>
+          Turn off
+        </button>
+      </div>
+    </>
   );
 }

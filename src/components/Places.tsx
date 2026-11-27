@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { NoModelError, runScene, type Source } from '../lib/ai';
+import { EmptyResultError, NoModelError, runScene, type Source } from '../lib/ai';
 import { removeBoard, saveBoard, useBoards, type Board } from '../lib/boards';
 import { SCENE_PROMPT } from '../lib/prompts';
 import { SourceBadge } from './Suggestions';
@@ -23,6 +23,8 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ board: Omit<Board, 'id' | 'createdAt'>; source: Source; ms: number } | null>(null);
   const [open, setOpen] = useState<Board | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const { boards, synced } = useBoards();
 
   async function onFile(f: File | undefined) {
@@ -40,7 +42,9 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
       setError(
         e instanceof NoModelError
           ? 'You’re offline and the on-device model isn’t ready. Your saved boards below still work.'
-          : 'Couldn’t read that photo. Try a closer, brighter shot.',
+          : e instanceof EmptyResultError
+            ? 'Nothing useful found in that photo. Try a closer shot of a menu, sign or counter.'
+            : 'Couldn’t read that photo. Try a closer, brighter shot.',
       );
     } finally {
       setBusy(false);
@@ -53,7 +57,7 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
     <section className="panel" aria-label="Places">
       <div className="places-head" data-scan-group>
         <button className="primary big" onClick={() => fileRef.current?.click()} disabled={busy}>
-          {busy ? 'Reading the photo…' : '📷  Snap where I am'}
+          {busy ? 'Reading the photo…' : 'Snap where I am'}
         </button>
         <p className="hint">
           Point at a menu, a pharmacy counter, a ticket desk. Utter builds a board of things you’d want to say
@@ -65,7 +69,11 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
           accept="image/*"
           capture="environment"
           hidden
-          onChange={(e) => onFile(e.target.files?.[0])}
+          onChange={(e) => {
+            onFile(e.target.files?.[0]);
+            // Allow choosing the same photo again after an error.
+            e.currentTarget.value = '';
+          }}
         />
       </div>
 
@@ -81,30 +89,49 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
             {draft && (
               <button
                 className="ghost"
+                disabled={saving || draft.board.phrases.length === 0}
                 onClick={async () => {
-                  const b = await saveBoard(draft.board);
-                  setDraft(null);
-                  setOpen(b);
+                  setSaving(true);
+                  try {
+                    const b = await saveBoard(draft.board);
+                    setDraft(null);
+                    setOpen(b);
+                  } finally {
+                    setSaving(false);
+                  }
                 }}
               >
-                Save board
+                {saving ? 'Saving…' : 'Save board'}
               </button>
             )}
             <button className="ghost" onClick={() => { setDraft(null); setOpen(null); }} aria-label="Close board">✕</button>
           </div>
           <div className="board-grid" data-scan-group>
             {shown.phrases.map((p) => (
-              <button key={p} className="tile" onClick={() => onSpeak(p)}>
-                {p}
-              </button>
+              <div key={p} className="tile-wrap">
+                <button className="tile" onClick={() => onSpeak(p)}>
+                  {p}
+                </button>
+                {draft && (
+                  <button
+                    className="tile-x"
+                    aria-label={`Remove “${p}” from this board`}
+                    onClick={() =>
+                      setDraft((d) => (d ? { ...d, board: { ...d.board, phrases: d.board.phrases.filter((x) => x !== p) } } : d))
+                    }
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </div>
       )}
 
-      <h3 className="section-title">
+      <h2 className="section-title">
         Saved boards <span className="muted">{synced ? '· synced with Firestore, works offline' : '· on this device'}</span>
-      </h3>
+      </h2>
       {boards.length === 0 ? (
         <p className="hint">No boards yet. Your first photo becomes one.</p>
       ) : (
@@ -115,9 +142,18 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
                 <strong>{b.title}</strong>
                 <span className="muted">{b.phrases.length} phrases</span>
               </button>
-              <button className="ghost small" onClick={() => removeBoard(b.id)} aria-label={`Delete ${b.title}`}>
-                Delete
-              </button>
+              {confirmDelete === b.id ? (
+                <>
+                  <button className="ghost small danger" onClick={() => { removeBoard(b.id); setConfirmDelete(null); }}>
+                    Yes, delete
+                  </button>
+                  <button className="ghost small" onClick={() => setConfirmDelete(null)}>Keep</button>
+                </>
+              ) : (
+                <button className="ghost small" onClick={() => setConfirmDelete(b.id)} aria-label={`Delete ${b.title}`}>
+                  Delete
+                </button>
+              )}
             </li>
           ))}
         </ul>

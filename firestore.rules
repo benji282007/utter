@@ -3,10 +3,18 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // Each person (anonymous Firebase Auth user) can only read and write their own boards.
     match /users/{uid}/boards/{boardId} {
+      function validBoard(d) {
+        return d.keys().hasOnly(['id', 'title', 'phrases', 'createdAt', 'source'])
+          && d.title is string && d.title.size() >= 1 && d.title.size() <= 60
+          && d.phrases is list && d.phrases.size() >= 1 && d.phrases.size() <= 20
+          // Rules can't loop over list elements; sanity-check the first phrase.
+          && d.phrases[0] is string && d.phrases[0].size() <= 120
+          && d.createdAt is number
+          && (!('source' in d) || d.source is string);
+      }
       allow read, delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.title is string && request.resource.data.title.size() <= 60
-        && request.resource.data.phrases is list && request.resource.data.phrases.size() <= 20;
+        && validBoard(request.resource.data);
     }
   }
 }

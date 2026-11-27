@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
-import { NoModelError, runOptions } from '../lib/ai';
+import { useEffect, useRef, useState } from 'react';
+import type { SayFn } from '../App';
+import { EmptyResultError, NoModelError, runOptions } from '../lib/ai';
 import { replyPrompt } from '../lib/prompts';
-import { listen, speechRecognitionSupported } from '../lib/speech';
+import { isLocalRecognition, listen, speechRecognitionSupported } from '../lib/speech';
 import { addTurn, historyStore } from '../lib/store';
 import { Suggestions, type SuggestState } from './Suggestions';
 
@@ -29,10 +30,12 @@ export function Listen({
   onEdit,
   markStart,
 }: {
-  onSpeak: (t: string) => void;
+  onSpeak: SayFn;
   onEdit: (t: string) => void;
   markStart: () => void;
 }) {
+  const seq = useRef(0);
+  const [micNote, setMicNote] = useState('');
   const [heard, setHeard] = useState('');
   const [listening, setListening] = useState(false);
   const [state, setState] = useState<SuggestState>({ kind: 'idle' });
@@ -40,19 +43,36 @@ export function Listen({
   const history = historyStore.use();
   const canListen = speechRecognitionSupported();
 
+  // Leaving the tab stops the microphone and ignores any reply still on its way.
+  useEffect(
+    () => () => {
+      seq.current++;
+      stopRef.current();
+    },
+    [],
+  );
+
   async function suggest(text: string) {
     const t = text.trim();
     if (!t) return;
+    const n = ++seq.current;
     addTurn({ who: 'them', text: t });
     markStart();
     setState({ kind: 'loading' });
     try {
       const r = await runOptions(replyPrompt(t));
-      setState({ kind: 'ready', options: r.value, source: r.source, ms: r.ms, gated: r.gated });
+      if (n !== seq.current) return;
+      setState({ kind: 'ready', options: r.value, source: r.source, ms: r.ms, gated: r.gated, forInput: t });
     } catch (e) {
+      if (n !== seq.current) return;
       setState({
         kind: 'error',
-        message: e instanceof NoModelError ? 'Offline with no on-device model — use Talk to answer.' : 'Couldn’t suggest replies. Try again.',
+        message:
+          e instanceof NoModelError
+            ? 'Offline with no on-device model — use the Hold the floor phrases or Talk to answer.'
+            : e instanceof EmptyResultError
+              ? 'No good replies for that. Try Hold the floor, or answer in Talk.'
+              : 'Couldn’t suggest replies. Try again.',
       });
     }
   }
@@ -63,6 +83,7 @@ export function Listen({
       return;
     }
     setHeard('');
+    setMicNote('');
     setListening(true);
     let latest = '';
     let fired = false;
@@ -77,6 +98,7 @@ export function Listen({
       },
       (err) => {
         setListening(false);
+        setMicNote(isLocalRecognition() ? 'Heard on this device.' : 'Speech recognition may use Google’s servers in this browser.');
         if (err && err !== 'no-speech' && err !== 'aborted')
           setState({ kind: 'error', message: `Microphone problem (${err}). Your partner can type instead.` });
         else if (!fired && latest) {
@@ -119,6 +141,7 @@ export function Listen({
           </button>
         </form>
       </div>
+      {micNote && <p className="hint small">{micNote}</p>}
 
       <div className="quick hold" role="group" aria-label="Hold the conversation" data-scan-group>
         <span className="row-label">Hold the floor</span>
@@ -143,13 +166,14 @@ export function Listen({
       <div data-scan-group><Suggestions
         state={state}
         onSpeak={(t) => {
-          onSpeak(t);
+          seq.current++;
+          onSpeak(t, { authored: false, taps: 1 });
           setState({ kind: 'idle' });
           setHeard('');
         }}
-        onEdit={onEdit}
-        labels={['Yes', 'No', 'Ask back', 'In my words']}
-        emptyHint="When someone talks to you, Utter listens and offers four replies — yes, no, a question, and one that sounds like you. One tap and it’s said."
+        onPreview={onEdit}
+        labels={['Yes', 'No', 'Ask back', 'Using what I told you']}
+        emptyHint="When someone talks to you, Utter listens and offers four replies: yes, no, a question, and one using facts you gave it. Nothing is said until you choose."
       /></div>
 
       {turns.length > 0 && (

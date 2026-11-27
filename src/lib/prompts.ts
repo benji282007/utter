@@ -5,30 +5,49 @@ import { memoryExamples, profileStore, recentTurns, toneStore, type Fact } from 
  * Builds a private and a public (shareable-only) version of each prompt.
  * Prompts are short and single-turn because the on-device model is single-turn only.
  *
- * Private-only context: name, Private facts, the live conversation, and the person's own past
- * sentences (their "voice memory"). Shareable context: Shareable facts, speaking style, tone.
+ * Private-only context: name, Private facts, the live conversation, and sentences the person
+ * wrote themselves (voice memory). Shareable context: Shareable facts, speaking style, tone.
  */
 
-function context(includePrivate: boolean) {
+type Ctx = { text: string; heldBack: string[] };
+
+function context(includePrivate: boolean): Ctx {
   const p = profileStore.get();
-  const facts: Fact[] = p.facts.filter((f) => f.text.trim() && (includePrivate || f.shareable));
   const lines: string[] = [];
-  if (p.name && includePrivate) lines.push(`Their name is ${p.name}.`);
+  const heldBack: string[] = [];
+
+  const allFacts = p.facts.filter((f) => f.text.trim());
+  const facts: Fact[] = allFacts.filter((f) => includePrivate || f.shareable);
+  const privateFacts = allFacts.filter((f) => !f.shareable);
+
+  if (p.name) {
+    if (includePrivate) lines.push(`Their name is ${p.name}.`);
+    else heldBack.push('Your name');
+  }
   if (facts.length) lines.push('About them: ' + facts.map((f) => f.text.trim()).join('; ') + '.');
+  if (!includePrivate && privateFacts.length)
+    heldBack.push(...privateFacts.map((f) => `Private fact: ${f.text.trim()}`));
   if (p.style) lines.push(`Their speaking style: ${p.style}.`);
-  if (includePrivate) {
-    const mem = memoryExamples(8);
-    if (mem.length) lines.push('Sentences they often say (copy their wording and rhythm):\n' + mem.map((m) => `- ${m}`).join('\n'));
-    const turns = recentTurns(6);
-    if (turns.length)
+
+  const mem = memoryExamples(6);
+  if (mem.length) {
+    if (includePrivate)
+      lines.push('Sentences they wrote themselves (match their wording and rhythm):\n' + mem.map((m) => `- ${m}`).join('\n'));
+    else heldBack.push(`${mem.length} sentences from your voice memory`);
+  }
+  const turns = recentTurns(4);
+  if (turns.length) {
+    if (includePrivate)
       lines.push(
         'Recent conversation:\n' +
-          turns.map((t) => `${t.who === 'me' ? 'They said' : 'Partner said'}: ${t.text}`).join('\n'),
+          turns.map((t) => `${t.who === 'me' ? 'They said' : 'Partner said'}: ${t.text.slice(0, 160)}`).join('\n'),
       );
+    else heldBack.push(`The last ${turns.length} lines of conversation`);
   }
+
   const tone = toneStore.get().tone;
   if (tone !== 'natural') lines.push(`Tone for this message: ${TONES[tone]}.`);
-  return lines.join('\n');
+  return { text: lines.join('\n'), heldBack };
 }
 
 export const TONES = {
@@ -39,39 +58,39 @@ export const TONES = {
 } as const;
 export type Tone = keyof typeof TONES;
 
-function hasPrivate() {
-  const p = profileStore.get();
-  return (
-    Boolean(p.name) ||
-    p.facts.some((f) => f.text.trim() && !f.shareable) ||
-    recentTurns(1).length > 0 ||
-    memoryExamples(1).length > 0
+const ROLE =
+  'You help a person who cannot speak aloud say what THEY mean. Write in first person, plain everyday spoken English. ' +
+  'Never add requests, facts, people, places or feelings they did not express. No poetry, no narration, no explanations.';
+
+function gated(task: GatedPrompt['task'], build: (ctx: string) => string): GatedPrompt {
+  const priv = context(true);
+  const pub = context(false);
+  return { task, privatePrompt: build(priv.text), publicPrompt: build(pub.text), heldBack: pub.heldBack };
+}
+
+export function expandPrompt(keywords: string): GatedPrompt {
+  return gated(
+    'expand',
+    (ctx) =>
+      `${ROLE}\n${ctx}\n\nThey tapped these words, in this order: "${keywords}".\n` +
+      'Write 4 short sentences (under 14 words) that say exactly what these words mean, most likely reading first. ' +
+      'Keep every tapped word or its meaning. Only vary grammar and phrasing (statement, polite request, question form) — ' +
+      'do not change the meaning. ' +
+      'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
   );
 }
 
-const ROLE =
-  'You are the voice of a person who cannot speak aloud and uses this app to talk. ' +
-  'Write exactly what THEY would say to the person in front of them: first person, plain everyday spoken English, ' +
-  'the kind of thing people really say. No poetry, no narration, no explanations.';
-
-export function expandPrompt(keywords: string): GatedPrompt {
-  const build = (priv: boolean) =>
-    `${ROLE}\n${context(priv)}\n\nThey tapped these words: "${keywords}".\n` +
-    'Write 4 different full sentences they most likely mean, most likely first. ' +
-    'Use every tapped word or its meaning. Each under 14 words. ' +
-    'Cover different intents: a request, a statement, a question, and how they feel. ' +
-    'Respond as JSON: {"options": ["...", "...", "...", "..."]}';
-  return { task: 'expand', privatePrompt: build(true), publicPrompt: build(false), hasPrivate: hasPrivate() };
-}
-
 export function replyPrompt(partnerSaid: string): GatedPrompt {
-  const build = (priv: boolean) =>
-    `${ROLE}\n${context(priv)}\n\nSomeone just said to them: "${partnerSaid}".\n` +
-    'Write 4 replies they could say back, each under 14 words, in this order: ' +
-    '1) yes or agree, 2) no or decline, 3) a follow-up question, ' +
-    '4) a personal reply that uses what you know about them. ' +
-    'Respond as JSON: {"options": ["...", "...", "...", "..."]}';
-  return { task: 'reply', privatePrompt: build(true), publicPrompt: build(false), hasPrivate: hasPrivate() };
+  return gated(
+    'reply',
+    (ctx) =>
+      `${ROLE}\n${ctx}\n\nSomeone just said to them: "${partnerSaid.slice(0, 300)}".\n` +
+      'Write 4 replies they could say back, each under 14 words, in this order: ' +
+      '1) yes or agree, 2) no or decline, 3) a short follow-up question, ' +
+      '4) a reply that uses only facts stated above about them — if none fit, a neutral "let me think" style reply. ' +
+      'Never invent details about them. ' +
+      'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
+  );
 }
 
 export const SCENE_PROMPT =

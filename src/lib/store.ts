@@ -48,11 +48,10 @@ export const profileStore = createStore<Profile>('utter.profile', {
 
 export type Turn = { who: 'me' | 'them'; text: string; at: number };
 
-export const historyStore = createStore<{ turns: Turn[]; spoken: number; msToSpeak: number[] }>('utter.history', {
-  turns: [],
-  spoken: 0,
-  msToSpeak: [],
-});
+export const historyStore = createStore<{ turns: Turn[]; spoken: number; msToSpeak: number[]; savings: number[] }>(
+  'utter.history',
+  { turns: [], spoken: 0, msToSpeak: [], savings: [] },
+);
 
 export function addTurn(t: Omit<Turn, 'at'>) {
   historyStore.set((s) => ({ ...s, turns: [...s.turns, { ...t, at: Date.now() }].slice(-40) }));
@@ -63,8 +62,8 @@ export function recentTurns(n = 6): Turn[] {
 }
 
 /**
- * Voice memory: every sentence the person speaks, with a count. Stays in this browser only.
- * It feeds the "Your usual" quick row (no AI needed) and, as style examples, private on-device prompts.
+ * Voice memory: sentences the person wrote, edited or said as typed (never raw AI picks), with a count.
+ * Stays in this browser only. Used as style examples in private, on-device prompts.
  */
 export const memoryStore = createStore<{ phrases: Record<string, { n: number; last: number }> }>('utter.memory', {
   phrases: {},
@@ -102,11 +101,81 @@ export function memoryExamples(n: number): string[] {
 
 export const toneStore = createStore<{ tone: 'natural' | 'polite' | 'urgent' | 'funny' }>('utter.tone', { tone: 'natural' });
 
-export const settingsStore = createStore<{ scanning: boolean; scanMs: number; flip: boolean; dark: boolean }>('utter.settings', {
-  dark: false,
+export const DEFAULT_EMERGENCY = 'I need help. Please get someone right now. I cannot speak.';
+
+const prefersDark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+
+export const settingsStore = createStore<{
+  scanning: boolean;
+  scanMs: number;
+  flip: boolean;
+  dark: boolean;
+  twoSwitch: boolean;
+  scanAudio: boolean;
+  emergencyText: string;
+}>('utter.settings', {
+  dark: prefersDark,
+  twoSwitch: false,
+  scanAudio: false,
+  emergencyText: DEFAULT_EMERGENCY,
   scanning: false,
   scanMs: 1200,
   flip: false,
 });
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
+
+/**
+ * My phrases: saved by the person, in the order they arranged. Positions never move on their own,
+ * so motor memory stays reliable (an AAC essential).
+ */
+export type Phrase = { id: string; text: string };
+export const phrasesStore = createStore<{ items: Phrase[] }>('utter.phrases', { items: [] });
+
+export function addPhrase(text: string) {
+  const t = text.trim();
+  if (!t) return;
+  phrasesStore.set((s) => (s.items.some((p) => p.text === t) ? s : { items: [...s.items, { id: uid(), text: t }] }));
+}
+export function updatePhrase(id: string, text: string) {
+  phrasesStore.set((s) => ({ items: s.items.map((p) => (p.id === id ? { ...p, text } : p)) }));
+}
+export function removePhrase(id: string) {
+  phrasesStore.set((s) => ({ items: s.items.filter((p) => p.id !== id) }));
+}
+export function movePhrase(id: string, dir: -1 | 1) {
+  phrasesStore.set((s) => {
+    const i = s.items.findIndex((p) => p.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= s.items.length) return s;
+    const items = [...s.items];
+    [items[i], items[j]] = [items[j], items[i]];
+    return { items };
+  });
+}
+
+/** Everything a person has set up, as one JSON file they can back up or move to another device. */
+export function exportAll(): string {
+  return JSON.stringify(
+    {
+      app: 'utter',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      profile: profileStore.get(),
+      phrases: phrasesStore.get(),
+      memory: memoryStore.get(),
+      settings: settingsStore.get(),
+    },
+    null,
+    2,
+  );
+}
+
+export function importAll(json: string) {
+  const d = JSON.parse(json);
+  if (d?.app !== 'utter') throw new Error('Not an Utter backup file');
+  if (d.profile) profileStore.set((s) => ({ ...s, ...d.profile }));
+  if (d.phrases?.items) phrasesStore.set({ items: d.phrases.items });
+  if (d.memory?.phrases) memoryStore.set({ phrases: d.memory.phrases });
+  if (d.settings) settingsStore.set((s) => ({ ...s, ...d.settings }));
+}

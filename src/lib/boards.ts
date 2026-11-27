@@ -16,6 +16,7 @@ let currentUid: string | null = null;
 const uidListeners = new Set<(u: string | null) => void>();
 watchUser((u) => {
   currentUid = u?.uid ?? null;
+  if (currentUid) uploadLocalOnly(currentUid);
   uidListeners.forEach((l) => l(currentUid));
 });
 
@@ -43,8 +44,21 @@ export function useBoards(): { boards: Board[]; synced: boolean } {
     );
   }, [user]);
 
-  if (remote) return { boards: remote, synced: true };
-  return { boards: localState.boards, synced: false };
+  if (!remote) return { boards: localState.boards, synced: false };
+  // Merge by id (remote wins) so a board saved before sign-in finished never disappears.
+  const byId = new Map<string, Board>();
+  localState.boards.forEach((b) => byId.set(b.id, b));
+  remote.forEach((b) => byId.set(b.id, b));
+  return { boards: [...byId.values()].sort((a, b) => b.createdAt - a.createdAt), synced: true };
+}
+
+/** Once signed in, upload boards that were only saved on this device. */
+function uploadLocalOnly(user: string) {
+  const db = getDb();
+  if (!db) return;
+  local.get().boards.forEach((b) => {
+    setDoc(doc(db, 'users', user, 'boards', b.id), b, { merge: true }).catch((e) => console.warn(e));
+  });
 }
 
 export async function saveBoard(b: Omit<Board, 'id' | 'createdAt'>): Promise<Board> {
