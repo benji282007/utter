@@ -25,6 +25,7 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
   const [open, setOpen] = useState<Board | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [extra, setExtra] = useState('');
   const { boards, synced } = useBoards();
 
   async function onFile(f: File | undefined) {
@@ -126,6 +127,22 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
               </div>
             ))}
           </div>
+          {draft && (
+            <form
+              className="add-fact"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const t = extra.trim();
+                if (!t) return;
+                setDraft((d) => (d && !d.board.phrases.includes(t) ? { ...d, board: { ...d.board, phrases: [...d.board.phrases, t].slice(0, 20) } } : d));
+                setExtra('');
+              }}
+            >
+              <label htmlFor="extra" className="sr-only">Add your own phrase to this board</label>
+              <input id="extra" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Add your own phrase to this board" />
+              <button className="ghost" type="submit">Add</button>
+            </form>
+          )}
         </div>
       )}
 

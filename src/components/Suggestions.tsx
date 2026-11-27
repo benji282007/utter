@@ -20,7 +20,7 @@ export function SourceBadge({ source, ms, gated }: { source: Source; ms: number;
 /**
  * AI suggestions are candidates, never spoken by accident:
  * tapping the card puts it in the speak bar to check or edit; the speaker button says it now.
- * Number keys 1-4 also say a card (when focus isn't in a text field).
+ * Number keys 1-4 put a card in the speak bar to check (when focus isn't in a text field).
  */
 export function Suggestions({
   state,
@@ -45,18 +45,18 @@ export function Suggestions({
       const n = Number(e.key);
       if (n >= 1 && n <= state.options.length) {
         e.preventDefault();
-        onSpeak(state.options[n - 1]);
+        onPreview(state.options[n - 1]);
       }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [state, onSpeak]);
+  }, [state, onPreview]);
 
   const live =
     state.kind === 'loading'
       ? 'Finding sentences…'
       : state.kind === 'ready'
-        ? `${state.options.length} suggestions ready. Press 1 to ${state.options.length} to say one.`
+        ? `${state.options.length} suggestions ready. Press 1 to ${state.options.length} to check one.`
         : '';
 
   return (

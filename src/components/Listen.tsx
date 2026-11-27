@@ -39,22 +39,27 @@ export function Listen({
   const [heard, setHeard] = useState('');
   const [listening, setListening] = useState(false);
   const [state, setState] = useState<SuggestState>({ kind: 'idle' });
-  const stopRef = useRef<() => void>(() => {});
+  const stopRef = useRef<(abort?: boolean) => void>(() => {});
+  const alive = useRef(true);
   const history = historyStore.use();
   const canListen = speechRecognitionSupported();
 
   // Leaving the tab stops the microphone and ignores any reply still on its way.
   useEffect(
-    () => () => {
-      seq.current++;
-      stopRef.current();
+    () => {
+      alive.current = true;
+      return () => {
+        alive.current = false;
+        seq.current++;
+        stopRef.current(true);
+      };
     },
     [],
   );
 
   async function suggest(text: string) {
     const t = text.trim();
-    if (!t) return;
+    if (!t || !alive.current) return;
     const n = ++seq.current;
     addTurn({ who: 'them', text: t });
     markStart();
@@ -172,7 +177,7 @@ export function Listen({
           setHeard('');
         }}
         onPreview={onEdit}
-        labels={['Yes', 'No', 'Ask back', 'Using what I told you']}
+        labels={['Yes / agree', 'No / not now', 'Ask back', 'Using what I told you']}
         emptyHint="When someone talks to you, Utter listens and offers four replies: yes, no, a question, and one using facts you gave it. Nothing is said until you choose."
       /></div>
 

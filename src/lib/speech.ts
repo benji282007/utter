@@ -9,6 +9,12 @@ export type SpeakOpts = {
   taps?: number;
 };
 
+let urgent = false;
+/** While the Help alarm is active, nothing else (like scan cues) may interrupt it. */
+export function setUrgent(on: boolean) {
+  urgent = on;
+}
+
 /** Speech out uses the browser's local voices, so speaking works fully offline. */
 export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
   const t = text.trim();
@@ -27,7 +33,7 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
   addTurn({ who: 'me', text: t });
   if (opts.authored) remember(t);
   // Keystroke savings rate: 1 - (taps used / characters it would take to spell the message).
-  const saving = opts.taps && opts.taps > 0 ? Math.max(0, 1 - opts.taps / t.length) : null;
+  const saving = opts.taps && opts.taps > 1 ? Math.max(0, 1 - opts.taps / t.length) : null;
   historyStore.set((s) => ({
     ...s,
     spoken: s.spoken + 1,
@@ -36,11 +42,13 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
   }));
 }
 
-/** Short, quiet cue for auditory scanning. Does not log anything. */
+/**
+ * Short, quiet cue for auditory scanning. Never interrupts the person's own message or the alarm:
+ * if anything is being spoken, the cue is skipped.
+ */
 export function cue(text: string) {
   const synth = window.speechSynthesis;
-  if (!synth) return;
-  synth.cancel();
+  if (!synth || urgent || synth.speaking || synth.pending) return;
   const u = new SpeechSynthesisUtterance(text);
   u.volume = 0.5;
   u.rate = 1.3;
@@ -91,8 +99,9 @@ export function listen(onText: (text: string, final: boolean) => void, onEnd: (e
   let active: Rec | null = null;
   let stopped = false;
   let ended = false;
+  let cancelled = false;
   const finish = (err?: string) => {
-    if (ended) return;
+    if (ended || cancelled) return;
     ended = true;
     onEnd(err);
   };
@@ -108,6 +117,7 @@ export function listen(onText: (text: string, final: boolean) => void, onEnd: (e
     lastLocal = local;
     let failedLocal = false;
     rec.onresult = (e) => {
+      if (cancelled) return;
       let text = '';
       let final = false;
       for (let i = 0; i < e.results.length; i++) {
@@ -145,10 +155,13 @@ export function listen(onText: (text: string, final: boolean) => void, onEnd: (e
     start(local, false);
   })();
 
-  return () => {
+  /** stop(): finish and deliver the final result. stop(true): abort and deliver nothing (e.g. leaving the screen). */
+  return (abort = false) => {
     stopped = true;
+    if (abort) cancelled = true;
     try {
-      active?.stop();
+      if (abort) active?.abort();
+      else active?.stop();
     } catch {
       /* not started */
     }

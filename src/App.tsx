@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Listen } from './components/Listen';
 import { Me } from './components/Me';
 import { Places } from './components/Places';
@@ -6,7 +6,7 @@ import { Scanner } from './components/Scanner';
 import { Talk } from './components/Talk';
 import { deviceStatus, type DeviceStatus } from './lib/ai';
 import { isConfigured } from './lib/firebase';
-import { speak } from './lib/speech';
+import { setUrgent, speak } from './lib/speech';
 import { addPhrase, phrasesStore, settingsStore } from './lib/store';
 
 type Tab = 'talk' | 'listen' | 'places' | 'me';
@@ -49,7 +49,7 @@ function HybridPill() {
     <div className="hybrid-pill">
       <span className="seg" title={local ? 'Gemini Nano is ready in this browser' : 'No on-device model here; private details are held back from the cloud'}>
         <span className={`dot dot-${local ? 'on_device' : 'off'}`} aria-hidden />
-        {local ? 'Private AI: on this device' : 'Private AI: not available here'}
+        {local ? 'AI on this device' : 'Cloud AI · private details held back'}
       </span>
       <span className="seg">
         <span className={`dot dot-${online ? 'in_cloud' : 'off'}`} aria-hidden />
@@ -71,21 +71,34 @@ function PartnerView({
 }) {
   const { flip } = settingsStore.use();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const closeFn = useRef(onClose);
+  closeFn.current = onClose;
+  // Runs once per opening: focus Close, trap the rest of the page, restore focus on close.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
+    if (!settingsStore.get().scanning) closeRef.current?.focus();
+    const others = [...document.querySelectorAll<HTMLElement>('.app > *:not(.partner)')];
+    others.forEach((el) => el.setAttribute('inert', ''));
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') closeFn.current();
     };
     addEventListener('keydown', onKey);
     return () => {
       removeEventListener('keydown', onKey);
-      opener?.focus?.();
+      others.forEach((el) => el.removeAttribute('inert'));
+      const back = opener && opener.isConnected ? opener : document.getElementById('msg');
+      if (!settingsStore.get().scanning) back?.focus?.();
     };
-  }, [onClose]);
+  }, []);
   return (
-    <div className={`partner ${urgent ? 'urgent' : ''}`} role="dialog" aria-modal="true" aria-label={urgent ? 'Emergency message' : 'Message for your partner'}>
-      <p className={flip ? 'flipped' : ''}>{text}</p>
+    <div
+      className={`partner ${urgent ? 'urgent' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={urgent ? 'Emergency message' : 'Message for your partner'}
+      aria-describedby="partner-text"
+    >
+      <p id="partner-text" className={flip ? 'flipped' : ''}>{text}</p>
       <div className="partner-actions">
         <button className="ghost" onClick={() => speak(text, undefined, { record: false })}>▶ Say again</button>
         <button className="ghost" onClick={() => settingsStore.set((s) => ({ ...s, flip: !s.flip }))}>
@@ -139,9 +152,13 @@ function EmergencyButton({ onTrigger }: { onTrigger: () => void }) {
       onPointerUp={endHold}
       onPointerLeave={endHold}
       onContextMenu={(e) => e.preventDefault()}
-      onClick={(e) => {
-        // Keyboard and switch scanning produce clicks with detail 0: use press-twice.
-        if (e.detail !== 0) return;
+      onClick={() => {
+        // A completed hold already triggered; ignore the click that follows it.
+        if (held.current) {
+          held.current = false;
+          return;
+        }
+        // Everything else (keyboard, switch, screen-reader double-tap, quick click): press twice.
         if (armed) {
           clearTimeout(disarm.current);
           setArmed(false);
@@ -153,7 +170,7 @@ function EmergencyButton({ onTrigger }: { onTrigger: () => void }) {
       }}
     >
       <span className="sos-icon" aria-hidden>!</span>
-      <span className="sos-label">{armed ? 'Press again' : holding ? 'Keep holding…' : 'Help'}</span>
+      <span className="sos-label" aria-live="assertive">{armed ? 'Press again' : holding ? 'Keep holding…' : 'Help'}</span>
     </button>
   );
 }
@@ -175,7 +192,7 @@ export default function App() {
     previewed.current = t;
     markStart();
     setMessage(t);
-    document.getElementById('msg')?.focus();
+    if (!settingsStore.get().scanning) document.getElementById('msg')?.focus();
   };
   const sayBar = () => {
     const m = message.trim();
@@ -192,12 +209,15 @@ export default function App() {
     if (startedAt.current === null) startedAt.current = Date.now();
   };
 
+  const lastAuthored = useRef(true);
   const say: SayFn = (text, opts = {}) => {
+    lastAuthored.current = opts.authored !== false;
     stopAlarm();
     speak(text, startedAt.current ?? undefined, opts);
     startedAt.current = null;
     setFlash(text);
-    setAnnounce(`Said: ${text}`);
+    setAnnounce('');
+    window.setTimeout(() => setAnnounce(`Said: ${text}`), 50);
     setMessage('');
   };
 
@@ -209,17 +229,20 @@ export default function App() {
   const emergency = () => {
     const text = settings.emergencyText || 'I need help.';
     stopAlarm();
+    setUrgent(true);
     speak(text, undefined, { record: false });
     // Keep repeating until the person (or someone helping) stops it.
     alarm.current = window.setInterval(() => speak(text, undefined, { record: false }), 7000);
     setPartner({ text, urgent: true });
   };
 
-  const closePartner = () => {
-    stopAlarm();
+  const closePartner = useCallback(() => {
+    clearInterval(alarm.current);
+    alarm.current = undefined;
+    setUrgent(false);
     window.speechSynthesis?.cancel();
     setPartner(null);
-  };
+  }, []);
 
   useEffect(() => () => stopAlarm(), []);
 
@@ -231,12 +254,12 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-      if (e.altKey && TABS.some((x) => x.key === e.key)) {
-        e.preventDefault();
-        setTab(TABS.find((x) => x.key === e.key)!.id);
-      }
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const i = TABS.findIndex((x) => e.code === `Digit${x.key}`);
+      if (i < 0) return;
+      e.preventDefault();
+      setTab(TABS[i].id);
+      tabRefs.current[i]?.focus();
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
@@ -310,7 +333,7 @@ export default function App() {
               className="ghost show"
               disabled={saved}
               onClick={() => {
-                addPhrase(flash);
+                addPhrase(flash, lastAuthored.current);
                 setAnnounce('Saved to My phrases');
               }}
             >
@@ -333,7 +356,7 @@ export default function App() {
             id={`tab-${t.id}`}
             role="tab"
             aria-selected={tab === t.id}
-            aria-controls={`panel-${t.id}`}
+            aria-controls={tab === t.id ? `panel-${t.id}` : undefined}
             tabIndex={tab === t.id ? 0 : -1}
             className={tab === t.id ? 'active' : ''}
             onClick={() => setTab(t.id)}
@@ -345,11 +368,13 @@ export default function App() {
         ))}
       </nav>
 
-      <main id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+      <main>
+        <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {tab === 'talk' && <Talk onSpeak={say} onEdit={preview} markStart={markStart} />}
         {tab === 'listen' && <Listen onSpeak={say} onEdit={preview} markStart={markStart} />}
         {tab === 'places' && <Places onSpeak={say} />}
         {tab === 'me' && <Me />}
+        </div>
       </main>
 
       <footer className="foot">

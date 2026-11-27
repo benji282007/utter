@@ -66,8 +66,9 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
       setState({ kind: 'idle' });
       return;
     }
+    // Show loading straight away so old suggestions can never be picked for new words.
+    setState({ kind: 'loading' });
     const t = setTimeout(async () => {
-      setState({ kind: 'loading' });
       try {
         const r = await runOptions(expandPrompt(keywords));
         if (n !== seq.current) return;
@@ -106,12 +107,13 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
   };
 
   // A tapped AI suggestion: spoken, but not counted as the person's own words.
+  // Keystroke savings only counts messages that were actually composed.
   const sayPick = (t: string) => {
-    onSpeak(t, { authored: false, taps: taps.current + 1 });
+    onSpeak(t, { authored: false, taps: taps.current > 0 ? taps.current + 1 : undefined });
     reset();
   };
   const sayAsIs = () => {
-    onSpeak(keywords, { authored: true, taps: taps.current + 1 });
+    onSpeak(keywords, { authored: true, taps: taps.current > 0 ? taps.current + 1 : undefined });
     reset();
   };
 
@@ -154,7 +156,7 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
         ) : (
           <div className="usual-cards">
             {phrases.items.map((p) => (
-              <button key={p.id} className="usual-card" onClick={() => onSpeak(p.text, { authored: true })}>
+              <button key={p.id} className="usual-card" onClick={() => onSpeak(p.text, { authored: p.authored !== false })}>
                 {p.text}
               </button>
             ))}
@@ -205,19 +207,19 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
             </>
           )}
         </div>
-        <div className="tones" role="radiogroup" aria-label="Tone" data-scan-group>
+        <div className="tones" role="group" aria-label="Tone" data-scan-group>
           <span className="row-label">Tone</span>
           {(Object.keys(TONE_LABELS) as Tone[]).map((t) => (
-            <button key={t} role="radio" aria-checked={tone === t} className={`tone ${tone === t ? 'on' : ''} tone-${t}`} onClick={() => toneStore.set({ tone: t })}>
+            <button key={t} aria-pressed={tone === t} className={`tone ${tone === t ? 'on' : ''} tone-${t}`} onClick={() => toneStore.set({ tone: t })}>
               {TONE_LABELS[t]}
             </button>
           ))}
         </div>
       </div>
 
-      <div data-scan-group>
+      <div className="sugg-area" data-scan-group>
         {state.kind === 'idle' && !keywords && (
-          <button className="try" onClick={() => { markStart(); taps.current = 3; setTokens(['want', 'water', 'cold']); }}>
+          <button className="try" onClick={() => { markStart(); setTokens(['want', 'water', 'cold']); }}>
             ▶ Try it: <b>want</b> <b>water</b> <b>cold</b>
           </button>
         )}
@@ -234,10 +236,10 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
 
       <div className="core" role="group" aria-label="Words">
         <div className="core-head">
-          <div className="seg-tabs" role="radiogroup" aria-label="Word board" data-scan-group>
-            <button role="radio" aria-checked={panel === 'core'} className={panel === 'core' ? 'on' : ''} onClick={() => setPanel('core')}>Core words</button>
-            <button role="radio" aria-checked={panel === 'more'} className={panel === 'more' ? 'on' : ''} onClick={() => setPanel('more')}>More words</button>
-            <button role="radio" aria-checked={panel === 'abc'} className={panel === 'abc' ? 'on' : ''} onClick={() => setPanel('abc')}>ABC spell</button>
+          <div className="seg-tabs" role="group" aria-label="Word board" data-scan-group>
+            <button aria-pressed={panel === 'core'} className={panel === 'core' ? 'on' : ''} onClick={() => setPanel('core')}>Core words</button>
+            <button aria-pressed={panel === 'more'} className={panel === 'more' ? 'on' : ''} onClick={() => setPanel('more')}>More words</button>
+            <button aria-pressed={panel === 'abc'} className={panel === 'abc' ? 'on' : ''} onClick={() => setPanel('abc')}>ABC spell</button>
           </div>
           <div className="legend" aria-hidden>
             {LEGEND.map(([k, l]) => (

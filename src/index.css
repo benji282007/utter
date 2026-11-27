@@ -352,3 +352,28 @@ details.sent s { color: var(--private); }
 .scan-back.show { display: block; }
 .ghost.small { min-height: 44px; }
 .pill { min-height: 36px; padding: 6px 12px; }
+
+/* --- Review round 2 --- */
+/* Everything above the word board has a fixed height, so no core word ever moves (motor planning). */
+.usual { height: 112px; overflow-y: auto; }
+.tokens { flex-wrap: nowrap; overflow-x: auto; }
+.tokens .token { flex: none; }
+.sugg-area { height: 208px; overflow-y: auto; padding: 2px; }
+.sugg-area .suggestion { min-height: 76px; }
+.ghost, .chip, .tone { border-color: var(--field-line); }
+/* Phones: a stable 5-column layout (each board row becomes two), big enough to hit. */
+@media (max-width: 640px) {
+  .core-row { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+  .word { font-size: 0.95rem; min-height: 52px; overflow-wrap: anywhere; }
+  .letters { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+  .speakbar { flex-wrap: wrap; }
+  .speakbar textarea { flex-basis: 100%; order: -1; font-size: 1.3rem; }
+  .speakbar .show { flex: 1; }
+  .sos-btn { width: 84px; min-height: 56px; }
+  .speak { flex: 1; min-height: 56px; }
+  .quick-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sugg-area { height: 260px; }
+  .tagline { display: block; margin: 0; flex-basis: 100%; font-size: 0.8rem; }
+  .brand { flex-wrap: wrap; }
+}
+@media (max-width: 700px) { .tagline { display: block; } }

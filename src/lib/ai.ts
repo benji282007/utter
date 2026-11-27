@@ -90,7 +90,7 @@ const optionsJson = {
   properties: { options: { type: 'array', items: { type: 'string' }, minItems: 3, maxItems: 4 } },
   required: ['options'],
 };
-const optionsSchema = Schema.object({ properties: { options: Schema.array({ items: Schema.string() }) } });
+const optionsSchema = Schema.object({ properties: { options: Schema.array({ items: Schema.string(), minItems: 3, maxItems: 4 }) } });
 
 const sceneJson = {
   type: 'object',
@@ -101,7 +101,7 @@ const sceneJson = {
   required: ['title', 'phrases'],
 };
 const sceneSchema = Schema.object({
-  properties: { title: Schema.string(), phrases: Schema.array({ items: Schema.string() }) },
+  properties: { title: Schema.string(), phrases: Schema.array({ items: Schema.string(), minItems: 6, maxItems: 12 }) },
 });
 
 // ---------- models (created lazily, cached) ----------
@@ -172,6 +172,21 @@ function parseJson<T>(text: string): T {
   return JSON.parse(cleaned) as T;
 }
 
+const cleanOne = (s: unknown) =>
+  String(s ?? '')
+    .trim()
+    .replace(/^(?:\d+[.)]\s+|[-*\u2022]\s+)/, '')
+    .replace(/^["\u201c']|["\u201d']$/g, '')
+    .trim();
+
+/** Reply cards are positional (Yes / No / Ask back / Facts): never shift them, require all four. */
+function slotOptions(list: unknown): string[] {
+  if (!Array.isArray(list) || list.length < 4) throw new EmptyResultError();
+  const out = list.slice(0, 4).map(cleanOne);
+  if (out.some((o) => !o)) throw new EmptyResultError();
+  return out;
+}
+
 function cleanOptions(list: unknown, max: number): string[] {
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
@@ -190,6 +205,9 @@ function cleanOptions(list: unknown, max: number): string[] {
 
 /** Only claim "on device" when the SDK says so; anything unknown is reported as cloud. */
 const toSource = (s: string | undefined): Source => (s === InferenceSource.ON_DEVICE ? 'on_device' : 'in_cloud');
+
+const CLIP = 4000;
+const clip = (t: string) => (t.length > CLIP ? `${t.slice(0, CLIP)}\n…[truncated here; ${t.length} characters in total]` : t);
 
 export class EmptyResultError extends Error {
   constructor() {
@@ -221,7 +239,8 @@ export async function runOptions(p: GatedPrompt): Promise<Result<string[]>> {
   if (hasPrivate && status === 'available') {
     try {
       const r = await privateModel().generateContent(p.privatePrompt);
-      const value = cleanOptions(parseJson<{ options: string[] }>(r.response.text()).options, max);
+      const raw = parseJson<{ options: string[] }>(r.response.text()).options;
+      const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
       if (value.length) {
         const ms = Math.round(performance.now() - t0);
         record({ task: p.task, source: 'on_device', ms, privateContext: true, gated: false });
@@ -237,7 +256,8 @@ export async function runOptions(p: GatedPrompt): Promise<Result<string[]>> {
   // Rule 1: everything else prefers on-device and falls back to cloud.
   const r = await fastModel().generateContent(p.publicPrompt);
   const source = toSource(r.response.inferenceSource);
-  const value = cleanOptions(parseJson<{ options: string[] }>(r.response.text()).options, max);
+  const raw = parseJson<{ options: string[] }>(r.response.text()).options;
+  const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
   if (!value.length) throw new EmptyResultError();
   const ms = Math.round(performance.now() - t0);
   // Only count it as "held back" when the cloud really got less than the full prompt.
@@ -248,7 +268,7 @@ export async function runOptions(p: GatedPrompt): Promise<Result<string[]>> {
     ms,
     privateContext: false,
     gated,
-    ...(source === 'in_cloud' ? { sent: p.publicPrompt.slice(0, 1200), heldBack: p.heldBack } : {}),
+    ...(source === 'in_cloud' ? { sent: clip(p.publicPrompt), heldBack: p.heldBack } : {}),
   });
   return { value, source, ms, gated };
 }
@@ -272,7 +292,45 @@ export async function runScene(prompt: string, image: { data: string; mimeType: 
     ms,
     privateContext: false,
     gated: false,
-    ...(source === 'in_cloud' ? { sent: prompt.slice(0, 1200) + '\n[+ your photo]', heldBack: [] } : {}),
+    ...(source === 'in_cloud' ? { sent: clip(prompt) + '\n[+ your photo, resized to 768px]', heldBack: [] } : {}),
   });
   return { value, source, ms, gated: false };
+}
+
+// ---------- self-test: proves each path with one fixed, non-private prompt ----------
+
+export type SelfTestRow = { path: string; mode: string; ok: boolean; source?: Source; ms?: number; sample?: string; error?: string };
+
+const TEST_PROMPT =
+  'They tapped these words: "want water cold". Write 3 short first-person sentences that mean exactly that. ' +
+  'Respond as JSON: {"options": ["...", "...", "..."]}';
+
+const cloudOnlyModel = () =>
+  model('cloud-only', () =>
+    getGenerativeModel(getAIInstance(), {
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: {
+        model: config('cloud_model'),
+        generationConfig: { responseMimeType: 'application/json', responseSchema: optionsSchema },
+      },
+    }),
+  );
+
+export async function selfTest(): Promise<{ text: DeviceStatus; image: DeviceStatus; online: boolean; rows: SelfTestRow[] }> {
+  const [text, image] = await Promise.all([deviceStatus('text'), deviceStatus('image')]);
+  const run = async (path: string, mode: string, m: () => GenerativeModel): Promise<SelfTestRow> => {
+    const t0 = performance.now();
+    try {
+      const r = await m().generateContent(TEST_PROMPT);
+      const opts = cleanOptions(parseJson<{ options: string[] }>(r.response.text()).options, 3);
+      return { path, mode, ok: opts.length > 0, source: toSource(r.response.inferenceSource), ms: Math.round(performance.now() - t0), sample: opts[0] };
+    } catch (e) {
+      return { path, mode, ok: false, ms: Math.round(performance.now() - t0), error: (e as Error).message?.slice(0, 140) };
+    }
+  };
+  const rows: SelfTestRow[] = [];
+  rows.push(text === 'available' ? await run('Private (on-device only)', 'ONLY_ON_DEVICE', privateModel) : { path: 'Private (on-device only)', mode: 'ONLY_ON_DEVICE', ok: false, error: `On-device model: ${text}` });
+  rows.push(await run('Fast (prefer on-device)', 'PREFER_ON_DEVICE', fastModel));
+  rows.push(navigator.onLine ? await run('Cloud only (comparison)', 'ONLY_IN_CLOUD', cloudOnlyModel) : { path: 'Cloud only (comparison)', mode: 'ONLY_IN_CLOUD', ok: false, error: 'Offline' });
+  return { text, image, online: navigator.onLine, rows };
 }

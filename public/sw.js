@@ -2,7 +2,8 @@
 // __BUILD_ID__ is replaced at build time (see vite.config.ts) so each deploy gets a fresh cache
 // and old hashed assets are dropped on activate.
 const CACHE = 'utter-' + '__BUILD_ID__';
-const SHELL = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest'];
+// The assets placeholder below is replaced at build time with the hashed JS/CSS files.
+const SHELL = ['/', '/index.html', '/favicon.svg', '/manifest.webmanifest', '__ASSETS__'].filter((u) => u !== '__ASSETS__');
 const NAV_TIMEOUT_MS = 3000;
 
 self.addEventListener('install', (e) => {

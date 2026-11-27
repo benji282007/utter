@@ -29,6 +29,9 @@ export function Scanner() {
     st.i = -1;
     st.group = null;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // A focused checkbox or button would swallow the switch key: start from a clean slate.
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    let pending: number | undefined;
 
     const visible = (el: HTMLElement) => el.offsetParent !== null || el.getClientRects().length > 0;
     const items = (g: HTMLElement) =>
@@ -98,7 +101,8 @@ export function Scanner() {
         st.level = 'group';
         st.i = -1;
         // Give the UI a moment to update, then start from the first row again.
-        setTimeout(step, 60);
+        clearTimeout(pending);
+        pending = window.setTimeout(step, 60);
       }
       restart();
     };
@@ -111,7 +115,16 @@ export function Scanner() {
 
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+      // Switch keys always drive scanning, except inside a field the person is deliberately typing in
+      // (the speak bar is scanned too, so it never traps a switch user).
+      const typing =
+        t &&
+        t.id !== 'msg' &&
+        (t.isContentEditable ||
+          t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' ||
+          (t.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button'].includes((t as HTMLInputElement).type)));
+      if (typing) return;
       const isMove = s.twoSwitch && e.key === ' ';
       const isSelect = s.twoSwitch ? e.key === 'Enter' : e.key === ' ' || e.key === 'Enter';
       if (!isMove && !isSelect) return;
@@ -129,6 +142,7 @@ export function Scanner() {
     }, 800);
     return () => {
       clearTimeout(first);
+      clearTimeout(pending);
       clearInterval(timer);
       removeEventListener('keydown', onKey, true);
       clear();
@@ -141,7 +155,7 @@ export function Scanner() {
       <div ref={backRef} className="scan-back" aria-hidden>
         ↩ Back to rows
       </div>
-      <div className="scan-hint" role="status">
+      <div className="scan-hint" role="status" data-scan-group>
         {s.twoSwitch ? (
           <>Scanning · <kbd>Space</kbd> moves, <kbd>Enter</kbd> chooses</>
         ) : (

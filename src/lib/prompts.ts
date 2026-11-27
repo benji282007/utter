@@ -85,10 +85,12 @@ export function replyPrompt(partnerSaid: string): GatedPrompt {
     'reply',
     (ctx) =>
       `${ROLE}\n${ctx}\n\nSomeone just said to them: "${partnerSaid.slice(0, 300)}".\n` +
-      'Write 4 replies they could say back, each under 14 words, in this order: ' +
-      '1) yes or agree, 2) no or decline, 3) a short follow-up question, ' +
-      '4) a reply that uses only facts stated above about them — if none fit, a neutral "let me think" style reply. ' +
-      'Never invent details about them. ' +
+      'Write exactly 4 replies they could say back, each under 14 words, in this order: ' +
+      '1) a positive answer (yes / agree / sounds good), 2) a negative answer (no / not now / I\'m not sure), ' +
+      '3) a short follow-up question, ' +
+      '4) a reply that uses only facts stated above about them — if none fit, "Let me think about that." ' +
+      'If it is an open question (not yes/no), replies 1 and 2 must stay general ("Good, thanks." / "Not great today.") ' +
+      'and must not invent events, places, people or facts. ' +
       'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
   );
 }

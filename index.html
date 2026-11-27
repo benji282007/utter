@@ -10,6 +10,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet" />
+    <script>
+      // Set the theme before first paint so dark-mode users never see a light flash.
+      try {
+        var st = JSON.parse(localStorage.getItem('utter.settings') || 'null');
+        var dark = st && typeof st.dark === 'boolean' ? st.dark : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch (e) {}
+    </script>
     <title>Utter — speak at the speed of conversation</title>
   </head>
   <body>

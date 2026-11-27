@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { deviceStatus, initializeDeviceModel, telemetry, type CallLog, type DeviceStatus } from '../lib/ai';
+import { deviceStatus, initializeDeviceModel, selfTest, telemetry, type CallLog, type DeviceStatus, type SelfTestRow } from '../lib/ai';
 import { isConfigured } from '../lib/firebase';
 import { speak, voices } from '../lib/speech';
 import {
@@ -29,17 +29,76 @@ const STATUS_TEXT: Record<DeviceStatus, string> = {
 /** Two-step confirm for anything destructive. */
 function ConfirmButton({ label, confirm, onConfirm }: { label: string; confirm: string; onConfirm: () => void }) {
   const [asking, setAsking] = useState(false);
+  const yesRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const back = () => {
+    setAsking(false);
+    setTimeout(() => triggerRef.current?.focus(), 0);
+  };
+  useEffect(() => {
+    if (asking) yesRef.current?.focus();
+  }, [asking]);
   if (!asking)
     return (
-      <button className="ghost small" onClick={() => setAsking(true)}>
+      <button ref={triggerRef} className="ghost small" onClick={() => setAsking(true)}>
         {label}
       </button>
     );
   return (
-    <span className="confirm">
-      <button className="ghost small danger" onClick={() => { onConfirm(); setAsking(false); }}>{confirm}</button>
-      <button className="ghost small" onClick={() => setAsking(false)}>Cancel</button>
+    <span className="confirm" role="group" aria-label={`${label}?`}>
+      <button ref={yesRef} className="ghost small danger" onClick={() => { onConfirm(); back(); }}>{confirm}</button>
+      <button className="ghost small" onClick={back}>Cancel</button>
     </span>
+  );
+}
+
+/** Runs one fixed, non-private prompt through each path and shows where it really ran. */
+function SelfTest() {
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<Awaited<ReturnType<typeof selfTest>> | null>(null);
+  return (
+    <div className="card" data-scan-group>
+      <h2>Hybrid self-test</h2>
+      <p className="hint small">
+        Sends one fixed, non-private prompt down each path and reports where it actually ran (the SDK’s
+        <code>inferenceSource</code>). Try it with Wi-Fi off too.
+      </p>
+      <button
+        className="primary"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            setRes(await selfTest());
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? 'Testing…' : 'Run self-test'}
+      </button>
+      {res && (
+        <div className="table-wrap" role="status">
+          <p className="small">
+            On-device text: <b>{res.text}</b> · image: <b>{res.image}</b> · network: <b>{res.online ? 'online' : 'offline'}</b>
+          </p>
+          <table>
+            <thead><tr><th>Path</th><th>Mode</th><th>Ran</th><th>Time</th><th>Result</th></tr></thead>
+            <tbody>
+              {res.rows.map((r: SelfTestRow) => (
+                <tr key={r.path}>
+                  <td>{r.path}</td>
+                  <td><code>{r.mode}</code></td>
+                  <td>{r.source ? <><span className={`dot dot-${r.source}`} aria-hidden /> {r.source === 'on_device' ? 'Device' : 'Cloud'}</> : '—'}</td>
+                  <td>{r.ms !== undefined ? `${r.ms} ms` : '—'}</td>
+                  <td>{r.ok ? `✓ “${r.sample}”` : `✕ ${r.error ?? 'failed'}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -107,10 +166,12 @@ export function Me() {
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   const tts = mean(h.msToSpeak);
   const ksr = mean(h.savings ?? []);
+  const ksrN = (h.savings ?? []).length;
+  const ttsN = h.msToSpeak.length;
 
   return (
     <section className="panel me" aria-label="About me, phrases, access and privacy">
-      <div className="card">
+      <div className="card" data-scan-group>
         <h2>About me</h2>
         <p className="hint">
           Suggestions improve when Utter knows you. Details marked <b>Private</b> are only ever given to the on-device model and
@@ -164,7 +225,7 @@ export function Me() {
         </form>
       </div>
 
-      <div className="card">
+      <div className="card" data-scan-group>
         <h2>My phrases</h2>
         <p className="hint">Shown on Talk in this order. They never move unless you move them.</p>
         <ul className="facts">
@@ -191,7 +252,7 @@ export function Me() {
         </form>
       </div>
 
-      <div className="card">
+      <div className="card" data-scan-group>
         <h2>My voice</h2>
         <label className="field">
           <span>Voice</span>
@@ -226,7 +287,7 @@ export function Me() {
         <p className="hint small">The red Help button: hold it, or press it twice with a keyboard or switch. It repeats until stopped.</p>
       </div>
 
-      <div className="card">
+      <div className="card" data-scan-group>
         <h2>Access</h2>
         <label className="field toggle">
           <span>Switch scanning</span>
@@ -260,7 +321,7 @@ export function Me() {
         {memCount > 0 && <ConfirmButton label="Forget voice memory" confirm="Yes, forget" onConfirm={() => memoryStore.set({ phrases: {} })} />}
       </div>
 
-      <div className="card">
+      <div className="card" data-scan-group>
         <h2>On-device model</h2>
         <p className="status-line">
           <span className={`dot dot-${status === 'available' ? 'on_device' : 'off'}`} aria-hidden /> {STATUS_TEXT[status]}
@@ -288,7 +349,7 @@ export function Me() {
         {dlError && <p className="hint error" role="alert">{dlError}</p>}
       </div>
 
-      <div className="card">
+      <div className="card" data-scan-group>
         <h2>Backup</h2>
         <p className="hint">Save your phrases, facts, voice memory and settings as a file, or restore them on another device.</p>
         <div className="row">
@@ -327,7 +388,9 @@ export function Me() {
         {note && <p className="hint" role="status">{note}</p>}
       </div>
 
-      <div className="card ledger">
+      <SelfTest />
+
+      <div className="card ledger" data-scan-group>
         <h2>Privacy ledger</h2>
         <div className="stats">
           <div><b>{localShare}%</b><span>of AI calls ran on this device</span></div>
@@ -335,8 +398,8 @@ export function Me() {
           <div><b>{gated}</b><span>cloud calls with private details held back</span></div>
           <div><b>{avg('on_device') ?? '—'}<small> ms</small></b><span>avg on-device suggestion</span></div>
           <div><b>{avg('in_cloud') ?? '—'}<small> ms</small></b><span>avg cloud suggestion</span></div>
-          <div><b>{tts !== null ? (tts / 1000).toFixed(1) : '—'}<small> s</small></b><span>avg first tap to spoken</span></div>
-          <div><b>{ksr !== null ? Math.round(ksr * 100) : '—'}<small>%</small></b><span>keystroke savings vs. spelling it out</span></div>
+          <div><b>{tts !== null ? (tts / 1000).toFixed(1) : '—'}<small> s</small></b><span>avg first tap to spoken (n={ttsN})</span></div>
+          <div><b>{ksr !== null ? Math.round(ksr * 100) : '—'}<small>%</small></b><span>keystroke savings on composed messages (n={ksrN})</span></div>
         </div>
         {t.calls.length > 0 && (
           <div className="table-wrap">

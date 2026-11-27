@@ -129,16 +129,18 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
  * My phrases: saved by the person, in the order they arranged. Positions never move on their own,
  * so motor memory stays reliable (an AAC essential).
  */
-export type Phrase = { id: string; text: string };
+/** authored: false when the phrase is an AI sentence saved unchanged (kept out of voice memory). */
+export type Phrase = { id: string; text: string; authored?: boolean };
 export const phrasesStore = createStore<{ items: Phrase[] }>('utter.phrases', { items: [] });
 
-export function addPhrase(text: string) {
+export function addPhrase(text: string, authored = true) {
   const t = text.trim();
   if (!t) return;
-  phrasesStore.set((s) => (s.items.some((p) => p.text === t) ? s : { items: [...s.items, { id: uid(), text: t }] }));
+  phrasesStore.set((s) => (s.items.some((p) => p.text === t) ? s : { items: [...s.items, { id: uid(), text: t, authored }] }));
 }
 export function updatePhrase(id: string, text: string) {
-  phrasesStore.set((s) => ({ items: s.items.map((p) => (p.id === id ? { ...p, text } : p)) }));
+  // Editing a phrase makes it the person's own words.
+  phrasesStore.set((s) => ({ items: s.items.map((p) => (p.id === id ? { ...p, text, authored: true } : p)) }));
 }
 export function removePhrase(id: string) {
   phrasesStore.set((s) => ({ items: s.items.filter((p) => p.id !== id) }));
@@ -171,11 +173,57 @@ export function exportAll(): string {
   );
 }
 
+const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+const bool = (v: unknown) => (typeof v === 'boolean' ? v : undefined);
+const num = (v: unknown, lo: number, hi: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined;
+const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/** Restores a backup. Everything is validated and clamped first, so a bad file can't break the app. */
 export function importAll(json: string) {
   const d = JSON.parse(json);
   if (d?.app !== 'utter') throw new Error('Not an Utter backup file');
-  if (d.profile) profileStore.set((s) => ({ ...s, ...d.profile }));
-  if (d.phrases?.items) phrasesStore.set({ items: d.phrases.items });
-  if (d.memory?.phrases) memoryStore.set({ phrases: d.memory.phrases });
-  if (d.settings) settingsStore.set((s) => ({ ...s, ...d.settings }));
+
+  const pr = d.profile ?? {};
+  const facts = Array.isArray(pr.facts)
+    ? pr.facts
+        .filter((f: unknown) => f && typeof (f as Fact).text === 'string')
+        .slice(0, 100)
+        .map((f: Fact) => ({ id: str(f.id, 40) || uid(), text: f.text.slice(0, 300), shareable: f.shareable === true }))
+    : undefined;
+  const profile = defined({ name: str(pr.name, 80), voiceURI: str(pr.voiceURI, 300), rate: num(pr.rate, 0.6, 1.6), style: str(pr.style, 200), facts });
+
+  const items = Array.isArray(d.phrases?.items)
+    ? d.phrases.items
+        .filter((p: unknown) => p && typeof (p as Phrase).text === 'string' && (p as Phrase).text.trim())
+        .slice(0, 300)
+        .map((p: Phrase) => ({ id: str(p.id, 40) || uid(), text: p.text.slice(0, 300), authored: p.authored !== false }))
+    : undefined;
+
+  const memIn = d.memory?.phrases;
+  const memory =
+    memIn && typeof memIn === 'object' && !Array.isArray(memIn)
+      ? Object.fromEntries(
+          Object.entries(memIn)
+            .filter(([k, v]) => typeof k === 'string' && k.length <= 160 && v && typeof (v as { n: unknown }).n === 'number')
+            .slice(0, 300)
+            .map(([k, v]) => [k, { n: Math.max(1, Math.floor((v as { n: number }).n)), last: Number((v as { last: number }).last) || Date.now() }]),
+        )
+      : undefined;
+
+  const st = d.settings ?? {};
+  const settings = defined({
+    scanning: bool(st.scanning),
+    scanMs: num(st.scanMs, 600, 3000),
+    flip: bool(st.flip),
+    dark: bool(st.dark),
+    twoSwitch: bool(st.twoSwitch),
+    scanAudio: bool(st.scanAudio),
+    emergencyText: str(st.emergencyText, 300),
+  });
+
+  profileStore.set((s) => ({ ...s, ...profile }));
+  if (items) phrasesStore.set({ items });
+  if (memory) memoryStore.set({ phrases: memory });
+  settingsStore.set((s) => ({ ...s, ...settings }));
 }

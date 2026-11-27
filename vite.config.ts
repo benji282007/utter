@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
@@ -19,7 +19,15 @@ function swBuildId(): Plugin {
       const file = resolve(outDir, 'sw.js')
       if (!existsSync(file)) return
       const id = Date.now().toString(36)
-      writeFileSync(file, readFileSync(file, 'utf8').replaceAll('__BUILD_ID__', id))
+      // Precache the hashed build assets so the very first visit already works offline.
+      const assetsDir = resolve(outDir, 'assets')
+      const assets = existsSync(assetsDir) ? readdirSync(assetsDir).map((f) => `/assets/${f}`) : []
+      writeFileSync(
+        file,
+        readFileSync(file, 'utf8')
+          .replaceAll('__BUILD_ID__', id)
+          .replace("'__ASSETS__'", assets.map((a) => JSON.stringify(a)).join(', ')),
+      )
     },
   }
 }
