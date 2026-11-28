@@ -24,7 +24,7 @@ import { createStore, uid } from './store';
 
 export type DeviceStatus = 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported';
 export type Source = 'on_device' | 'in_cloud';
-export type Task = 'expand' | 'reply' | 'scene';
+export type Task = 'expand' | 'reply' | 'scene' | 'test';
 
 export type CallLog = {
   id: string;
@@ -204,11 +204,17 @@ function partialOptions(acc: string): string[] {
       /* incomplete escape */
     }
   }
-  return out.map(cleanOne).filter(Boolean);
+  // Keep array positions (empty strings stay as placeholders) so positional reply cards never shift.
+  return out.map(cleanOne);
 }
 
 /** Streams a response, reporting each completed suggestion as soon as its string closes. */
-async function streamText(m: GenerativeModel, prompt: string, onPartial?: (o: string[]) => void) {
+function dedupeCap(list: string[], max: number): string[] {
+  const seen = new Set<string>();
+  return list.filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase())).slice(0, max);
+}
+
+async function streamText(m: GenerativeModel, prompt: string, onPartial?: (o: string[]) => void, positional = false, max = 4) {
   const r = await m.generateContentStream(prompt);
   let acc = '';
   let shown = 0;
@@ -219,8 +225,10 @@ async function streamText(m: GenerativeModel, prompt: string, onPartial?: (o: st
       continue;
     }
     if (onPartial) {
-      const parts = partialOptions(acc);
-      if (parts.length > shown) {
+      // Reply cards keep their slots; other suggestions match the final de-duplicated list, so nothing jumps.
+      const raw = partialOptions(acc);
+      const parts = positional ? raw : dedupeCap(raw, max);
+      if (parts.length > shown && parts.some(Boolean)) {
         shown = parts.length;
         onPartial(parts);
       }
@@ -234,14 +242,7 @@ function cleanOptions(list: unknown, max: number): string[] {
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   return list
-    .map((s) =>
-      String(s)
-        .trim()
-        // Strip list markers like "1. " or "- " but keep real numbers ("2 coffees please").
-        .replace(/^(?:\d+[.)]\s+|[-*•]\s+)/, '')
-        .replace(/^["“']|["”']$/g, '')
-        .trim(),
-    )
+    .map(cleanOne)
     .filter((s) => s.length > 0 && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()))
     .slice(0, max);
 }
@@ -281,7 +282,7 @@ export async function runOptions(p: GatedPrompt, onPartial?: (o: string[]) => vo
   const hasPrivate = p.heldBack.length > 0;
   if (hasPrivate && status === 'available') {
     try {
-      const r = await streamText(privateModel(), p.privatePrompt, onPartial);
+      const r = await streamText(privateModel(), p.privatePrompt, onPartial, p.task === 'reply', max);
       const raw = parseJson<{ options: string[] }>(r.text).options;
       const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
       if (value.length) {
@@ -297,7 +298,7 @@ export async function runOptions(p: GatedPrompt, onPartial?: (o: string[]) => vo
   if (!navigator.onLine && status !== 'available') throw new NoModelError();
 
   // Rule 1: everything else prefers on-device and falls back to cloud.
-  const r = await streamText(fastModel(), p.publicPrompt, onPartial);
+  const r = await streamText(fastModel(), p.publicPrompt, onPartial, p.task === 'reply', max);
   const source = toSource(r.source);
   const raw = parseJson<{ options: string[] }>(r.text).options;
   const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
@@ -366,7 +367,10 @@ export async function selfTest(): Promise<{ text: DeviceStatus; image: DeviceSta
     try {
       const r = await m().generateContent(TEST_PROMPT);
       const opts = cleanOptions(parseJson<{ options: string[] }>(r.response.text()).options, 3);
-      return { path, mode, ok: opts.length > 0, source: toSource(r.response.inferenceSource), ms: Math.round(performance.now() - t0), sample: opts[0] };
+      const source = toSource(r.response.inferenceSource);
+      const ms = Math.round(performance.now() - t0);
+      record({ task: 'test', source, ms, privateContext: false, gated: false, ...(source === 'in_cloud' ? { sent: TEST_PROMPT, heldBack: [] } : {}) });
+      return { path, mode, ok: opts.length > 0, source, ms, sample: opts[0] };
     } catch (e) {
       return { path, mode, ok: false, ms: Math.round(performance.now() - t0), error: (e as Error).message?.slice(0, 140) };
     }
@@ -404,7 +408,10 @@ async function sceneTest(): Promise<SelfTestRow> {
     const parsed = parseJson<SceneBoard>(r.response.text());
     const all = JSON.stringify(parsed).toLowerCase();
     const ok = ['tea', 'pancake', 'soup'].filter((w) => all.includes(w)).length >= 2;
-    return { path, mode, ok, source: toSource(r.response.inferenceSource), ms: Math.round(performance.now() - t0), sample: parsed.phrases?.[0] };
+    const source = toSource(r.response.inferenceSource);
+    const ms = Math.round(performance.now() - t0);
+    record({ task: 'test', source, ms, privateContext: false, gated: false, ...(source === 'in_cloud' ? { sent: 'Self-test: list what this menu offers.\n[+ a generated test image of a cafe menu]', heldBack: [] } : {}) });
+    return { path, mode, ok, source, ms, sample: parsed.phrases?.[0] };
   } catch (e) {
     return { path, mode, ok: false, ms: Math.round(performance.now() - t0), error: (e as Error).message?.slice(0, 140) };
   }

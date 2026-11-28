@@ -394,3 +394,10 @@ details.sent s { color: var(--private); }
   .board-scroll-hint { display: block; }
 }
 .board-scroll-hint { display: none; font-size: 0.8rem; color: var(--ink-2); margin: 0; }
+.badge-pending { background: var(--surface-2); color: var(--ink-2); }
+.suggestion.streaming { animation: rise 0.18s ease-out; }
+.speak-mini:disabled { opacity: 0.45; }
+.chips-edit .mini { width: 44px; height: 44px; }
+/* Compact phone board: 5 fixed columns, every word visible, no scrolling. */
+.compact .core-row:not(.letters) { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; min-width: 0 !important; }
+.compact .word { min-height: 60px; font-size: 1.05rem; }

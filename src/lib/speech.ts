@@ -10,9 +10,17 @@ export type SpeakOpts = {
 };
 
 let urgent = false;
-/** True while the person's own message (not a scan cue) is being spoken. */
-let realSpeaking = false;
-let cueSpeaking = false;
+/** The utterance currently owning the speaker, and whether it is the person's message or a scan cue. */
+let current: { u: SpeechSynthesisUtterance; kind: 'message' | 'cue' } | null = null;
+const own = (u: SpeechSynthesisUtterance, kind: 'message' | 'cue') => {
+  current = { u, kind };
+  // Only the utterance that still owns the speaker may clear it (cancel() ends old ones asynchronously).
+  u.onend = u.onerror = () => {
+    if (current?.u === u) current = null;
+  };
+};
+/** True while the person's message is playing. Checks the engine too, in case a browser never fires onend. */
+const messagePlaying = () => current?.kind === 'message' && !!window.speechSynthesis?.speaking;
 /** While the Help alarm is active, nothing else (like scan cues) may interrupt it. */
 export function setUrgent(on: boolean) {
   urgent = on;
@@ -30,11 +38,7 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
     const voice = synth.getVoices().find((v) => v.voiceURI === voiceURI);
     if (voice) u.voice = voice;
     u.rate = rate || 1;
-    realSpeaking = true;
-    cueSpeaking = false;
-    u.onend = u.onerror = () => {
-      realSpeaking = false;
-    };
+    own(u, 'message');
     synth.speak(u);
   }
   if (opts.record === false) return;
@@ -57,15 +61,13 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
 export function cue(text: string) {
   const synth = window.speechSynthesis;
   // Never interrupt the alarm or the person's own message; a previous cue is simply replaced.
-  if (!synth || urgent || realSpeaking) return;
-  if (cueSpeaking) synth.cancel();
+  if (!synth || urgent || messagePlaying()) return;
+  if (synth.speaking || synth.pending) synth.cancel(); // only a cue can be playing here
+
   const u = new SpeechSynthesisUtterance(text);
   u.volume = 0.5;
   u.rate = 1.3;
-  cueSpeaking = true;
-  u.onend = u.onerror = () => {
-    cueSpeaking = false;
-  };
+  own(u, 'cue');
   synth.speak(u);
 }
 

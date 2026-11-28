@@ -165,13 +165,13 @@ export function Me() {
   const [newFact, setNewFact] = useState('');
   const [newPhrase, setNewPhrase] = useState('');
   const [note, setNote] = useState('');
-  // Removing a phrase or fact is instant, with an 8-second Undo.
+  // Removing a phrase or fact is instant, with an Undo that stays until dismissed or replaced
+  // (no time limit, so switch users at any scan speed can reach it). Focus moves to Undo.
   const [undo, setUndo] = useState<{ label: string; restore: () => void } | null>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!undo) return;
-    const t = setTimeout(() => setUndo(null), 8000);
-    return () => clearTimeout(t);
-  }, [undo]);
+    if (undo && !settings.scanning) undoRef.current?.focus();
+  }, [undo, settings.scanning]);
   const removeFactWithUndo = (id: string) => {
     const i = p.facts.findIndex((x) => x.id === id);
     const item = p.facts[i];
@@ -220,7 +220,7 @@ export function Me() {
   const privateKept = t.calls.filter((c) => c.privateContext).length;
   const gated = t.calls.filter((c) => c.gated).length;
   const avg = (src: 'on_device' | 'in_cloud') => {
-    const xs = t.calls.filter((c) => c.source === src && c.task !== 'scene').map((c) => c.ms);
+    const xs = t.calls.filter((c) => c.source === src && (c.task === 'expand' || c.task === 'reply')).map((c) => c.ms);
     return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
   };
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -231,11 +231,14 @@ export function Me() {
 
   return (
     <section className="panel me" aria-label="About me, phrases, access and privacy">
-      <div className="undo-bar" role="status">
+      <div className="undo-bar" role="status" data-scan-group>
         {undo && (
           <>
             <span>{undo.label}</span>
-            <button className="ghost small" onClick={() => { undo.restore(); setUndo(null); }}>Undo</button>
+            <span className="row">
+              <button ref={undoRef} className="ghost small" onClick={() => { undo.restore(); setUndo(null); }}>Undo</button>
+              <button className="ghost small" onClick={() => setUndo(null)} aria-label="Dismiss">✕</button>
+            </span>
           </>
         )}
       </div>
@@ -383,6 +386,13 @@ export function Me() {
           <span>Start delay</span>
           <input type="range" min={0} max={3000} step={100} value={settings.scanStartMs ?? 800} onChange={(e) => setS({ scanStartMs: Number(e.target.value) })} />
           <span className="muted">{((settings.scanStartMs ?? 800) / 1000).toFixed(1)} s</span>
+        </label>
+        <label className="field">
+          <span>Phone board</span>
+          <select value={settings.phoneBoard ?? 'compact'} onChange={(e) => setS({ phoneBoard: e.target.value as 'compact' | 'full' })}>
+            <option value="compact">Compact: 20 core words, no scrolling</option>
+            <option value="full">Full: all 40 core words, scroll sideways</option>
+          </select>
         </label>
         <label className="field toggle">
           <span>Dark mode</span>

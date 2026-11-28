@@ -73,9 +73,10 @@ export function expandPrompt(keywords: string): GatedPrompt {
     'expand',
     (ctx) =>
       `${ROLE}\n${ctx}\n\nThey tapped these words, in this order: "${keywords}".\n` +
-      'Write 4 short sentences (under 14 words) that say exactly what these words mean, most likely reading first. ' +
-      'Keep every tapped word or its meaning. Only vary grammar and phrasing (statement, polite request, question form) — ' +
-      'do not change the meaning. ' +
+      'Write 4 short sentences (under 14 words) that say exactly what these words mean. ' +
+      'Sentence 1 MUST be their own words in the same order with only the smallest grammar fixes ' +
+      '(add only little words like a, the, is, to, some) — this keeps their own voice first. ' +
+      'Sentences 2-4 may rephrase (polite request, question form, statement) but must keep the same meaning. ' +
       'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
   );
 }

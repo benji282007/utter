@@ -52,6 +52,7 @@ export function Suggestions({
     return () => removeEventListener('keydown', onKey);
   }, [state, onPreview]);
 
+  const cards = state.kind === 'ready' ? state.options : state.kind === 'loading' ? state.partial ?? [] : null;
   const live =
     state.kind === 'loading'
       ? 'Finding sentences…'
@@ -64,48 +65,43 @@ export function Suggestions({
       <div className="sr-only" role="status" aria-live="polite">{live}</div>
       {state.kind === 'idle' && <p className="hint">{emptyHint}</p>}
       {state.kind === 'error' && <p className="hint error" role="alert">{state.message}</p>}
-      {state.kind === 'loading' && (
-        <div className="suggestions">
-          {[0, 1, 2, 3].map((i) => {
-            const o = state.partial?.[i];
-            // Streamed suggestions appear one by one, as soon as each sentence is complete.
-            return o ? (
-              <div key={i} className={`suggestion streaming ${labels ? `role-${i}` : ''}`}>
-                <button className="say" onClick={() => onPreview(o)} aria-label={`Check before saying: ${o}`}>
-                  <span className="num" aria-hidden>{i + 1}</span>
-                  <span className="text">
-                    {labels?.[i] && <small className="role-label">{labels[i]}</small>}
-                    {o}
-                  </span>
-                </button>
-              </div>
-            ) : (
-              <div key={i} className="suggestion skeleton" aria-hidden="true" />
-            );
-          })}
-        </div>
-      )}
-      {state.kind === 'ready' && (
+      {cards && (
         <div className="suggest-wrap">
           <div className="suggest-meta">
             <span className="muted small">Tap a card to check it first, or ▶ to say it now</span>
-            <SourceBadge source={state.source} ms={state.ms} gated={state.gated} />
+            {state.kind === 'ready' ? (
+              <SourceBadge source={state.source} ms={state.ms} gated={state.gated} />
+            ) : (
+              <span className="badge badge-pending">Thinking…</span>
+            )}
           </div>
+          {/* The same list and keys while streaming and when done, so focus and scanning are never lost. */}
           <ul className="suggestions">
-            {state.options.map((o, i) => (
-              <li key={o} className={`suggestion ${labels ? `role-${i}` : ''}`}>
-                <button className="say" onClick={() => onPreview(o)} aria-label={`Check before saying: ${o}`}>
-                  <span className="num" aria-hidden>{i + 1}</span>
-                  <span className="text">
-                    {labels?.[i] && <small className="role-label">{labels[i]}</small>}
-                    {o}
-                  </span>
-                </button>
-                <button className="speak-mini" onClick={() => onSpeak(o)} aria-label={`Say now: ${o}`} title="Say now">
-                  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round"/></svg>
-                </button>
-              </li>
-            ))}
+            {Array.from({ length: state.kind === 'ready' ? cards.length : 4 }, (_, i) => {
+              const o = cards[i];
+              if (!o) return <li key={i} className="suggestion skeleton" aria-hidden="true" />;
+              const ready = state.kind === 'ready';
+              return (
+                <li key={i} className={`suggestion ${labels ? `role-${i}` : ''} ${ready ? '' : 'streaming'}`}>
+                  <button className="say" onClick={() => onPreview(o)} aria-label={`Check before saying: ${o}`}>
+                    <span className="num" aria-hidden>{i + 1}</span>
+                    <span className="text">
+                      {labels?.[i] && <small className="role-label">{labels[i]}</small>}
+                      {o}
+                    </span>
+                  </button>
+                  <button
+                    className="speak-mini"
+                    disabled={!ready}
+                    onClick={() => onSpeak(o)}
+                    aria-label={`Say now: ${o}`}
+                    title={ready ? 'Say now' : 'Still writing…'}
+                  >
+                    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round"/></svg>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

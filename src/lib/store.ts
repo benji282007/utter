@@ -114,7 +114,9 @@ export const settingsStore = createStore<{
   scanAudio: boolean;
   emergencyText: string;
   scanStartMs: number;
+  phoneBoard: 'compact' | 'full';
 }>('utter.settings', {
+  phoneBoard: 'compact',
   scanStartMs: 800,
   dark: prefersDark,
   twoSwitch: false,
@@ -231,6 +233,7 @@ export function importAll(json: string) {
     scanAudio: bool(st.scanAudio),
     emergencyText: str(st.emergencyText, 300),
     scanStartMs: num(st.scanStartMs, 0, 3000),
+    phoneBoard: st.phoneBoard === 'full' || st.phoneBoard === 'compact' ? st.phoneBoard : undefined,
   });
 
   const KINDS = ['people', 'verb', 'desc', 'question', 'noun', 'social'];
@@ -239,6 +242,7 @@ export function importAll(json: string) {
         .filter((x: unknown) => x && typeof (x as FringeWord).w === 'string' && (x as FringeWord).w.trim())
         .slice(0, 60)
         .map((x: FringeWord) => ({ w: x.w.trim().slice(0, 30), k: KINDS.includes(x.k) ? x.k : 'noun' }))
+        .filter((x: FringeWord, i: number, arr: FringeWord[]) => arr.findIndex((y) => y.w.toLowerCase() === x.w.toLowerCase()) === i)
     : undefined;
   if (fr) fringeStore.set({ words: fr });
   profileStore.set((s) => ({ ...s, ...profile }));

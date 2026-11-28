@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SayFn } from '../App';
 import { EmptyResultError, NoModelError, runOptions } from '../lib/ai';
 import { expandPrompt, type Tone } from '../lib/prompts';
-import { fringeStore, phrasesStore, toneStore } from '../lib/store';
+import { fringeStore, phrasesStore, settingsStore, toneStore } from '../lib/store';
 import { Suggestions, type SuggestState } from './Suggestions';
 
 /**
@@ -18,6 +18,29 @@ const CORE_ROWS = [
   [W('is', 'verb'), W('can', 'verb'), W('feel', 'verb'), W('eat', 'verb'), W('drink', 'verb'), W('open', 'verb'), W('stop', 'verb'), W('more', 'desc'), W('finished', 'desc'), W('again', 'desc')],
   [W('not', 'social'), W('don’t', 'social'), W('in', 'social'), W('on', 'social'), W('up', 'social'), W('here', 'social'), W('good', 'desc'), W('bad', 'desc'), W('what', 'question'), W('where', 'question')],
 ];
+/**
+ * Phone board: 20 of the most useful core words in fixed spots, 5 across, so every word is visible
+ * with no scrolling. Chosen to cover requests, refusal, help, feelings and questions.
+ */
+const COMPACT_ROWS = [
+  [W('I', 'people'), W('you', 'people'), W('want', 'verb'), W('need', 'verb'), W('help', 'verb')],
+  [W('go', 'verb'), W('stop', 'verb'), W('more', 'desc'), W('finished', 'desc'), W('again', 'desc')],
+  [W('like', 'verb'), W('not', 'social'), W('don’t', 'social'), W('good', 'desc'), W('bad', 'desc')],
+  [W('what', 'question'), W('where', 'question'), W('it', 'people'), W('that', 'people'), W('feel', 'verb')],
+];
+
+function useNarrow() {
+  const q = '(max-width: 640px)';
+  const [narrow, setNarrow] = useState(() => matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
 const FRINGE = [
   W('water', 'noun'), W('food', 'noun'), W('bathroom', 'noun'), W('bed', 'noun'), W('pain', 'noun'), W('medicine', 'noun'), W('doctor', 'noun'), W('family', 'noun'),
   W('home', 'noun'), W('outside', 'noun'), W('TV', 'noun'), W('music', 'noun'), W('phone', 'noun'), W('tired', 'desc'), W('hot', 'desc'), W('cold', 'desc'),
@@ -55,6 +78,8 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
   const { tone } = toneStore.use();
   const phrases = phrasesStore.use();
   const fringe = fringeStore.use().words;
+  const { phoneBoard } = settingsStore.use();
+  const compact = useNarrow() && phoneBoard !== 'full';
   const kindOf = (w: string): Kind =>
     CORE_KIND.get(w.toLowerCase()) ?? fringe.find((x) => x.w.toLowerCase() === w.toLowerCase())?.k ?? 'social';
   const fringeRows = Array.from({ length: Math.ceil(fringe.length / 10) }, (_, i) => fringe.slice(i * 10, i * 10 + 10));
@@ -252,8 +277,8 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
             ))}
           </div>
         </div>
-        <p className="board-scroll-hint">Swipe sideways for the full board, or turn your phone sideways.</p>
-        {panel === 'core' && grid(CORE_ROWS)}
+        {!compact && <p className="board-scroll-hint">Swipe sideways for the full board, or turn your phone sideways.</p>}
+        {panel === 'core' && (compact ? <div className="compact">{grid(COMPACT_ROWS)}</div> : grid(CORE_ROWS))}
         {panel === 'more' && (fringeRows.length ? grid(fringeRows) : <p className="hint">No words yet. Add your own in Me → More words.</p>)}
         {panel === 'abc' && (
           <>
