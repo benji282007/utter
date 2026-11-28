@@ -27,6 +27,33 @@ export function setUrgent(on: boolean) {
   urgent = on;
 }
 
+// Novelty and very old voices that should never be picked automatically (macOS ships many).
+const NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|fred|good news|jester|junior|kathy|organ|ralph|superstar|trinoids|whisper|wobble|zarvox|grandma|grandpa|rocko|eddy|flo|reed|sandy|shelley)\b/i;
+// Voices known to sound natural, best first. Matched on the start of the name.
+const NATURAL = /(premium|enhanced|natural|neural|google)/i;
+const GOOD = ['evan', 'ava', 'zoe', 'nathan', 'noelle', 'jamie', 'joelle', 'tom', 'allison', 'susan', 'samantha', 'daniel', 'karen', 'moira', 'tessa', 'serena'];
+
+/**
+ * The voice Utter speaks with when the person hasn't chosen one:
+ * 1. the system's default voice, if it's English and not a novelty voice (on a Mac this is the voice chosen in
+ *    System Settings → Accessibility → Spoken Content);
+ * 2. otherwise the most natural English voice installed (Premium/Enhanced/Natural, then known good voices);
+ * 3. otherwise any English voice. Local (offline) voices are preferred throughout.
+ */
+export function bestVoice(): SpeechSynthesisVoice | undefined {
+  const all = window.speechSynthesis?.getVoices() ?? [];
+  const en = all.filter((v) => v.lang?.toLowerCase().startsWith('en') && !NOVELTY.test(v.name));
+  if (!en.length) return undefined;
+  const sys = en.find((v) => v.default);
+  if (sys) return sys;
+  const score = (v: SpeechSynthesisVoice) => {
+    const name = v.name.toLowerCase();
+    const good = GOOD.findIndex((g) => name.startsWith(g));
+    return (NATURAL.test(v.name) ? 1000 : 0) + (good >= 0 ? 500 - good * 10 : 0) + (v.localService ? 50 : 0) + (v.lang === 'en-US' ? 5 : 0);
+  };
+  return [...en].sort((a, b) => score(b) - score(a))[0];
+}
+
 /** Speech out uses the browser's local voices, so speaking works fully offline. */
 export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
   const t = text.trim();
@@ -36,7 +63,7 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
     synth.cancel();
     const u = new SpeechSynthesisUtterance(t);
     const { voiceURI, rate } = profileStore.get();
-    const voice = synth.getVoices().find((v) => v.voiceURI === voiceURI);
+    const voice = (voiceURI && synth.getVoices().find((v) => v.voiceURI === voiceURI)) || bestVoice();
     if (voice) u.voice = voice;
     u.rate = rate || 1;
     own(u, 'message');
@@ -184,3 +211,5 @@ export function listen(onText: (text: string, final: boolean) => void, onEnd: (e
     }
   };
 }
+
+export const isNoveltyVoice = (v: SpeechSynthesisVoice) => NOVELTY.test(v.name);

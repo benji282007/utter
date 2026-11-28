@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton';
 import { deviceStatus, initializeDeviceModel, selfTest, telemetry, type CallLog, type DeviceStatus, type SelfTestRow } from '../lib/ai';
 import { isConfigured } from '../lib/firebase';
-import { speak, voices } from '../lib/speech';
+import { bestVoice, isNoveltyVoice, speak, voices } from '../lib/speech';
 import {
   DEFAULT_EMERGENCY,
   exportAll,
@@ -330,9 +330,9 @@ export function Me() {
         <label className="field">
           <span>Voice</span>
           <select value={p.voiceURI} onChange={(e) => update({ voiceURI: e.target.value })}>
-            <option value="">System default</option>
+            <option value="">Automatic{vs.length && bestVoice() ? ` (${bestVoice()!.name})` : ''}</option>
             {vs
-              .filter((v) => v.lang.startsWith('en'))
+              .filter((v) => v.lang.startsWith('en') && !isNoveltyVoice(v))
               .map((v) => (
                 <option key={v.voiceURI} value={v.voiceURI}>
                   {v.name} {v.localService ? '· offline' : ''}
