@@ -12,22 +12,19 @@ import { Suggestions, type SuggestState } from './Suggestions';
  */
 type Kind = 'people' | 'verb' | 'desc' | 'question' | 'noun' | 'social';
 const W = (w: string, k: Kind) => ({ w, k });
+// Columns 1-5 of every row are the phone (compact) board, so each word keeps the same row and
+// column on phone and tablet: one motor plan across devices.
 const CORE_ROWS = [
-  [W('I', 'people'), W('you', 'people'), W('it', 'people'), W('that', 'people'), W('my', 'people'), W('me', 'people'), W('we', 'people'), W('he', 'people'), W('she', 'people'), W('they', 'people')],
-  [W('want', 'verb'), W('need', 'verb'), W('like', 'verb'), W('go', 'verb'), W('get', 'verb'), W('do', 'verb'), W('make', 'verb'), W('put', 'verb'), W('look', 'verb'), W('help', 'verb')],
-  [W('is', 'verb'), W('can', 'verb'), W('feel', 'verb'), W('eat', 'verb'), W('drink', 'verb'), W('open', 'verb'), W('stop', 'verb'), W('more', 'desc'), W('finished', 'desc'), W('again', 'desc')],
-  [W('not', 'social'), W('don’t', 'social'), W('in', 'social'), W('on', 'social'), W('up', 'social'), W('here', 'social'), W('good', 'desc'), W('bad', 'desc'), W('what', 'question'), W('where', 'question')],
+  [W('I', 'people'), W('you', 'people'), W('want', 'verb'), W('need', 'verb'), W('help', 'verb'), W('me', 'people'), W('we', 'people'), W('he', 'people'), W('she', 'people'), W('they', 'people')],
+  [W('is', 'verb'), W('can', 'verb'), W('get', 'verb'), W('go', 'verb'), W('stop', 'verb'), W('do', 'verb'), W('make', 'verb'), W('put', 'verb'), W('look', 'verb'), W('open', 'verb')],
+  [W('not', 'social'), W('don’t', 'social'), W('more', 'desc'), W('finished', 'desc'), W('like', 'verb'), W('again', 'desc'), W('good', 'desc'), W('bad', 'desc'), W('feel', 'verb'), W('drink', 'verb')],
+  [W('what', 'question'), W('where', 'question'), W('it', 'people'), W('my', 'people'), W('eat', 'verb'), W('that', 'people'), W('in', 'social'), W('on', 'social'), W('up', 'social'), W('here', 'social')],
 ];
 /**
- * Phone board: 20 of the most useful core words in fixed spots, 5 across, so every word is visible
- * with no scrolling. Chosen to cover requests, refusal, help, feelings and questions.
+ * Phone board: the left half of the full board (20 core words, 5 across), so every word is visible with
+ * no scrolling AND sits in exactly the same row and column as on a tablet.
  */
-const COMPACT_ROWS = [
-  [W('I', 'people'), W('you', 'people'), W('want', 'verb'), W('need', 'verb'), W('help', 'verb')],
-  [W('go', 'verb'), W('stop', 'verb'), W('more', 'desc'), W('finished', 'desc'), W('again', 'desc')],
-  [W('like', 'verb'), W('not', 'social'), W('don’t', 'social'), W('good', 'desc'), W('bad', 'desc')],
-  [W('what', 'question'), W('where', 'question'), W('it', 'people'), W('that', 'people'), W('feel', 'verb')],
-];
+const COMPACT_ROWS = CORE_ROWS.map((row) => row.slice(0, 5));
 
 function useNarrow() {
   const q = '(max-width: 640px)';

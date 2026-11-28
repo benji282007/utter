@@ -37,6 +37,8 @@ export type CallLog = {
   /** For cloud calls: exactly what left the device, and what was held back. */
   sent?: string;
   heldBack?: string[];
+  /** The on-device model was slow to start, so the shareable prompt was also sent to the cloud. */
+  raced?: boolean;
 };
 
 export const telemetry = createStore<{ calls: CallLog[]; totals: Record<Source, number> }>('utter.telemetry', {
@@ -47,7 +49,8 @@ export const telemetry = createStore<{ calls: CallLog[]; totals: Record<Source, 
 function record(c: Omit<CallLog, 'id' | 'at'>) {
   telemetry.set((s) => ({
     calls: [{ ...c, id: uid(), at: Date.now() }, ...s.calls].slice(0, 60),
-    totals: { ...s.totals, [c.source]: (s.totals[c.source] ?? 0) + 1 },
+    // Self-test calls are listed but never counted in the headline on-device share.
+    totals: c.task === 'test' ? s.totals : { ...s.totals, [c.source]: (s.totals[c.source] ?? 0) + 1 },
   }));
 }
 
@@ -180,7 +183,7 @@ const cleanOne = (s: unknown) =>
     .trim();
 
 /** Reply cards are positional (Yes / No / Ask back / Facts): never shift them, require all four. */
-function slotOptions(list: unknown): string[] {
+export function slotOptions(list: unknown): string[] {
   if (!Array.isArray(list) || list.length < 3) throw new EmptyResultError();
   const out = list.slice(0, 4).map(cleanOne);
   if (out.slice(0, 3).some((o) => !o)) throw new EmptyResultError();
@@ -190,7 +193,7 @@ function slotOptions(list: unknown): string[] {
 }
 
 /** Pulls the strings already completed inside a partially streamed {"options": [...]} JSON. */
-function partialOptions(acc: string): string[] {
+export function partialOptions(acc: string): string[] {
   const start = acc.indexOf('[');
   if (start < 0) return [];
   const out: string[] = [];
@@ -297,8 +300,12 @@ export async function runOptions(p: GatedPrompt, onPartial?: (o: string[]) => vo
 
   if (!navigator.onLine && status !== 'available') throw new NoModelError();
 
-  // Rule 1: everything else prefers on-device and falls back to cloud.
-  const r = await streamText(fastModel(), p.publicPrompt, onPartial, p.task === 'reply', max);
+  // Rule 1: everything else prefers on-device and falls back to cloud. If the local model is ready but
+  // slow to produce its first words, the (shareable) prompt is raced in the cloud: whichever finishes first wins.
+  const r =
+    status === 'available' && navigator.onLine
+      ? await raceDeviceCloud(p.publicPrompt, onPartial, p.task === 'reply', max)
+      : { ...(await streamText(fastModel(), p.publicPrompt, onPartial, p.task === 'reply', max)), raced: false };
   const source = toSource(r.source);
   const raw = parseJson<{ options: string[] }>(r.text).options;
   const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
@@ -313,8 +320,40 @@ export async function runOptions(p: GatedPrompt, onPartial?: (o: string[]) => vo
     privateContext: false,
     gated,
     ...(source === 'in_cloud' ? { sent: clip(p.publicPrompt), heldBack: p.heldBack } : {}),
+    ...(r.raced ? { raced: true, sent: clip(p.publicPrompt), heldBack: p.heldBack } : {}),
   });
   return { value, source, ms, gated };
+}
+
+const RACE_AFTER_MS = 800;
+
+/**
+ * Device-first with a latency cap. Only ever called with the shareable prompt.
+ * - Device produces its first suggestion within 800 ms: device wins, cloud never starts.
+ * - Otherwise (or the device fails): start the cloud too and take whichever completes first.
+ */
+async function raceDeviceCloud(prompt: string, onPartial: ((o: string[]) => void) | undefined, positional: boolean, max: number) {
+  let firstToken = false;
+  let cloudStarted = false;
+  const device = streamText(
+    fastModel(),
+    prompt,
+    (o) => {
+      firstToken = true;
+      if (!cloudStarted) onPartial?.(o);
+    },
+    positional,
+    max,
+  );
+  const lead = await Promise.race([
+    device.then(() => 'device' as const, () => 'failed' as const),
+    new Promise<'timeout'>((res) => setTimeout(() => res('timeout'), RACE_AFTER_MS)),
+  ]);
+  if (lead === 'device' || (lead === 'timeout' && firstToken)) return { ...(await device), raced: false };
+  cloudStarted = true;
+  const cloud = streamText(cloudOnlyModel(), prompt, onPartial, positional, max).then((r) => ({ ...r, source: InferenceSource.IN_CLOUD as string }));
+  const winner = await Promise.any([device, cloud]);
+  return { ...winner, raced: true };
 }
 
 export type SceneBoard = { title: string; phrases: string[] };

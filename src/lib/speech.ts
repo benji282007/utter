@@ -20,7 +20,8 @@ const own = (u: SpeechSynthesisUtterance, kind: 'message' | 'cue') => {
   };
 };
 /** True while the person's message is playing. Checks the engine too, in case a browser never fires onend. */
-const messagePlaying = () => current?.kind === 'message' && !!window.speechSynthesis?.speaking;
+const messagePlaying = () =>
+  current?.kind === 'message' && !!(window.speechSynthesis?.speaking || window.speechSynthesis?.pending);
 /** While the Help alarm is active, nothing else (like scan cues) may interrupt it. */
 export function setUrgent(on: boolean) {
   urgent = on;

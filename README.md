@@ -63,8 +63,11 @@ To customise Utter for a client (with their speech-language pathologist):
 - **Me → Access**: switch scanning (one or two switches), scan speed, start delay and spoken cues.
 - **Me → Backup**: save everything as a file and restore it on another device.
 
-The core grid itself is fixed on purpose, so motor plans transfer between devices. On phones it scrolls sideways
-instead of reflowing.
+The core grid is fixed on purpose, so motor plans transfer between devices. On phones, the default **compact
+board** shows the left half of the full board: 20 words, 5 across, with no scrolling. Each of those words sits in
+exactly the same row and column as on a tablet. Me → Access → *Phone board* switches to the full 40-word board,
+which scrolls sideways on a phone and never reflows. Personal words belong on the *More words* page, which is fully
+editable.
 
 ## Why hybrid matters here
 
@@ -87,7 +90,9 @@ it took. The **Privacy ledger** on the Me tab shows:
 For every cloud call it also shows **exactly what left the device**, with the held-back items crossed out.
 
 Suggestions **stream**: each card appears as soon as its sentence is complete, on either path, so the first
-option shows before the rest are written. Both paths share one structured-output contract: `responseConstraint`
+option shows before the rest are written. **Latency cap:** when the on-device model is ready but hasn't produced
+its first suggestion within 800 ms, the *shareable* prompt is raced in the cloud and whichever finishes first wins.
+Private prompts are never raced. The ledger marks raced calls. Both paths share one structured-output contract: `responseConstraint`
 on the device and `responseSchema` in the cloud, with the same item limits.
 
 **Hybrid self-test** (Me tab): sends one fixed, non-private prompt down every path and shows where each really
@@ -152,6 +157,13 @@ npm run dev
 ```
 
 7. In Chrome, enable `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` and restart Chrome. Then open **Me → Download on-device model**.
+
+Unit tests (Vitest) cover the streaming parser, positional reply slots, either/or detection and backup
+validation:
+
+```bash
+npm test
+```
 
 Deploy (free, Firebase Hosting):
 

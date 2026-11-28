@@ -57,7 +57,7 @@ export function Suggestions({
     state.kind === 'loading'
       ? 'Finding sentences…'
       : state.kind === 'ready'
-        ? `${state.options.length} suggestions ready. Press 1 to ${state.options.length} to check one.`
+        ? `${state.options.length} suggestions ready. Press 1 to ${state.options.length} to check one (when not typing).`
         : '';
 
   return (

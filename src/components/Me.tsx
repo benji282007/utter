@@ -496,7 +496,7 @@ export function Me() {
                 {t.calls.slice(0, 12).map((c) => (
                   <tr key={c.id}>
                     <td>{new Date(c.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td>
-                    <td>{c.task}</td>
+                    <td>{c.task}{c.raced ? ' · raced' : ''}</td>
                     <td><span className={`dot dot-${c.source}`} aria-hidden /> {c.source === 'on_device' ? 'Device' : 'Cloud'}</td>
                     <td>{c.ms} ms</td>
                     <td>
