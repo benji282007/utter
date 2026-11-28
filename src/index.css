@@ -401,3 +401,4 @@ details.sent s { color: var(--private); }
 /* Compact phone board: 5 fixed columns, every word visible, no scrolling. */
 .compact .core-row:not(.letters) { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; min-width: 0 !important; }
 .compact .word { min-height: 60px; font-size: 1.05rem; }
+.compact .word { font-size: 0.92rem; overflow-wrap: normal; word-break: keep-all; hyphens: none; padding: 0 2px; }
