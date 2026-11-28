@@ -48,6 +48,24 @@ shared.
 - **Backup**: export and import phrases, facts, voice memory and settings as a JSON file.
 - **Offline-first**: a versioned service worker, local speech voices, and Firestore's persistent offline cache.
 
+## Core vocabulary and customising it
+
+The 40 core words come from published core-vocabulary research. That work shows a few hundred high-frequency words
+(pronouns, verbs, describing and "little" words) make up most of everyday speech. The list overlaps closely with
+Project Core's *Universal Core* (Center for Literacy and Disability Studies, UNC) and with the core-word studies
+summarised in Beukelman & Light. It's arranged with the Fitzgerald Key colours used on most AAC boards.
+
+To customise Utter for a client (with their speech-language pathologist):
+
+- **Me → More words**: add their own topic words (names, places, interests), choose a word type for each, and set the order. That page is theirs.
+- **Me → My phrases**: add, edit and reorder whole phrases. Positions never change on their own.
+- **Me → About me**: add facts and mark each one *Private* or *Shareable*.
+- **Me → Access**: switch scanning (one or two switches), scan speed, start delay and spoken cues.
+- **Me → Backup**: save everything as a file and restore it on another device.
+
+The core grid itself is fixed on purpose, so motor plans transfer between devices. On phones it scrolls sideways
+instead of reflowing.
+
 ## Why hybrid matters here
 
 | Need | Where it runs | Why |
@@ -67,6 +85,14 @@ it took. The **Privacy ledger** on the Me tab shows:
 - **keystroke savings**: taps used compared with spelling the message out, the standard AAC efficiency measure.
 
 For every cloud call it also shows **exactly what left the device**, with the held-back items crossed out.
+
+Suggestions **stream**: each card appears as soon as its sentence is complete, on either path, so the first
+option shows before the rest are written. Both paths share one structured-output contract: `responseConstraint`
+on the device and `responseSchema` in the cloud, with the same item limits.
+
+**Hybrid self-test** (Me tab): sends one fixed, non-private prompt down every path and shows where each really
+ran, with timings: `ONLY_ON_DEVICE`, `PREFER_ON_DEVICE`, `ONLY_IN_CLOUD`, plus a multimodal check that reads a
+generated menu image. It also works with Wi-Fi off.
 
 The routing is in [`src/lib/ai.ts`](src/lib/ai.ts). The private and shareable prompt versions are built in
 [`src/lib/prompts.ts`](src/lib/prompts.ts).

@@ -377,3 +377,20 @@ details.sent s { color: var(--private); }
   .brand { flex-wrap: wrap; }
 }
 @media (max-width: 700px) { .tagline { display: block; } }
+.chips-edit { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chips-edit li { display: inline-flex; align-items: center; gap: 2px; border-radius: 999px; padding: 2px 4px 2px 12px; font-weight: 700; }
+.chips-edit .mini { width: 32px; height: 32px; border: 0; background: transparent; border-radius: 50%; color: var(--ink); }
+.chips-edit .mini:hover:not(:disabled) { background: var(--surface); }
+.add-fact select { min-height: 46px; border-radius: 10px; border: 1px solid var(--field-line); background: var(--bg); padding: 0 8px; }
+.suggestion.streaming { animation: rise 0.18s ease-out; } @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+.undo-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 0; }
+.undo-bar:not(:empty) { position: sticky; top: 110px; z-index: 6; background: var(--ink); color: var(--bg); padding: 6px 8px 6px 16px; border-radius: 999px; justify-content: space-between; }
+.undo-bar .ghost { background: transparent; color: var(--bg); border-color: color-mix(in srgb, var(--bg) 40%, transparent); }
+/* Phones: keep the same 10-column board everywhere (motor planning); it scrolls sideways instead of reflowing. */
+@media (max-width: 640px) {
+  .core { overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 6px; }
+  .core-row:not(.letters) { grid-template-columns: repeat(10, minmax(56px, 1fr)) !important; min-width: 620px; }
+  .core-head { min-width: 0; }
+  .board-scroll-hint { display: block; }
+}
+.board-scroll-hint { display: none; font-size: 0.8rem; color: var(--ink-2); margin: 0; }

@@ -89,7 +89,7 @@ export function replyPrompt(partnerSaid: string): GatedPrompt {
       '1) a positive answer (yes / agree / sounds good), 2) a negative answer (no / not now / I\'m not sure), ' +
       '3) a short follow-up question, ' +
       '4) a reply that uses only facts stated above about them — if none fit, "Let me think about that." ' +
-      'If it is an open question (not yes/no), replies 1 and 2 must stay general ("Good, thanks." / "Not great today.") ' +
+      'If it is an open question (not yes/no), replies 1 and 2 must stay general ("Good, thanks." / "I’ll tell you in a moment.") ' +
       'and must not invent events, places, people or facts. ' +
       'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
   );

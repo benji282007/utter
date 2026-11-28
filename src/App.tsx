@@ -77,7 +77,7 @@ function PartnerView({
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     if (!settingsStore.get().scanning) closeRef.current?.focus();
-    const others = [...document.querySelectorAll<HTMLElement>('.app > *:not(.partner)')];
+    const others = [...document.querySelectorAll<HTMLElement>('.app > *:not(.partner):not(.scan-hint):not(.scan-back)')];
     others.forEach((el) => el.setAttribute('inert', ''));
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeFn.current();
@@ -122,6 +122,7 @@ function EmergencyButton({ onTrigger }: { onTrigger: () => void }) {
   const timer = useRef<number | undefined>(undefined);
   const disarm = useRef<number | undefined>(undefined);
   const held = useRef(false);
+  const armedAt = useRef(0);
 
   useEffect(() => () => {
     clearTimeout(timer.current);
@@ -152,19 +153,22 @@ function EmergencyButton({ onTrigger }: { onTrigger: () => void }) {
       onPointerUp={endHold}
       onPointerLeave={endHold}
       onContextMenu={(e) => e.preventDefault()}
-      onClick={() => {
+      onClick={(e) => {
         // A completed hold already triggered; ignore the click that follows it.
         if (held.current) {
           held.current = false;
           return;
         }
-        // Everything else (keyboard, switch, screen-reader double-tap, quick click): press twice.
+        // Everything else (keyboard, switch, screen-reader double-tap, click): press twice.
+        // For pointer clicks the second press must be deliberate, not part of an accidental double-tap.
+        if (armed && e.detail > 0 && Date.now() - armedAt.current < 400) return;
         if (armed) {
           clearTimeout(disarm.current);
           setArmed(false);
           onTrigger();
         } else {
           setArmed(true);
+          armedAt.current = Date.now();
           disarm.current = window.setTimeout(() => setArmed(false), 4000);
         }
       }}

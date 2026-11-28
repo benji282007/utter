@@ -3,7 +3,7 @@ import type { Source } from '../lib/ai';
 
 export type SuggestState =
   | { kind: 'idle' }
-  | { kind: 'loading' }
+  | { kind: 'loading'; partial?: string[] }
   | { kind: 'ready'; options: string[]; source: Source; ms: number; gated: boolean; forInput: string }
   | { kind: 'error'; message: string };
 
@@ -65,10 +65,24 @@ export function Suggestions({
       {state.kind === 'idle' && <p className="hint">{emptyHint}</p>}
       {state.kind === 'error' && <p className="hint error" role="alert">{state.message}</p>}
       {state.kind === 'loading' && (
-        <div className="suggestions" aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="suggestion skeleton" />
-          ))}
+        <div className="suggestions">
+          {[0, 1, 2, 3].map((i) => {
+            const o = state.partial?.[i];
+            // Streamed suggestions appear one by one, as soon as each sentence is complete.
+            return o ? (
+              <div key={i} className={`suggestion streaming ${labels ? `role-${i}` : ''}`}>
+                <button className="say" onClick={() => onPreview(o)} aria-label={`Check before saying: ${o}`}>
+                  <span className="num" aria-hidden>{i + 1}</span>
+                  <span className="text">
+                    {labels?.[i] && <small className="role-label">{labels[i]}</small>}
+                    {o}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div key={i} className="suggestion skeleton" aria-hidden="true" />
+            );
+          })}
         </div>
       )}
       {state.kind === 'ready' && (

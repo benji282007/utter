@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { EmptyResultError, NoModelError, runScene, type Source } from '../lib/ai';
 import { removeBoard, saveBoard, useBoards, type Board } from '../lib/boards';
 import { SCENE_PROMPT } from '../lib/prompts';
+import { ConfirmButton } from './ConfirmButton';
 import { SourceBadge } from './Suggestions';
 
 /** Downscale and re-encode as JPEG: on-device multimodal accepts JPEG/PNG inline data only. */
@@ -24,7 +25,7 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
   const [draft, setDraft] = useState<{ board: Omit<Board, 'id' | 'createdAt'>; source: Source; ms: number } | null>(null);
   const [open, setOpen] = useState<Board | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [extra, setExtra] = useState('');
   const { boards, synced } = useBoards();
 
@@ -146,7 +147,7 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
         </div>
       )}
 
-      <h2 className="section-title">
+      <h2 className="section-title" ref={headingRef} tabIndex={-1}>
         Saved boards <span className="muted">{synced ? '· synced with Firestore, works offline' : '· on this device'}</span>
       </h2>
       {boards.length === 0 ? (
@@ -159,18 +160,17 @@ export function Places({ onSpeak }: { onSpeak: (t: string) => void }) {
                 <strong>{b.title}</strong>
                 <span className="muted">{b.phrases.length} phrases</span>
               </button>
-              {confirmDelete === b.id ? (
-                <>
-                  <button className="ghost small danger" onClick={() => { removeBoard(b.id); setConfirmDelete(null); }}>
-                    Yes, delete
-                  </button>
-                  <button className="ghost small" onClick={() => setConfirmDelete(null)}>Keep</button>
-                </>
-              ) : (
-                <button className="ghost small" onClick={() => setConfirmDelete(b.id)} aria-label={`Delete ${b.title}`}>
-                  Delete
-                </button>
-              )}
+              <ConfirmButton
+                label="Delete"
+                ariaLabel={`Delete ${b.title}`}
+                confirm="Yes, delete"
+                onConfirm={() => {
+                  removeBoard(b.id);
+                  if (open?.id === b.id) setOpen(null);
+                  // The row is gone: put focus somewhere sensible.
+                  setTimeout(() => headingRef.current?.focus(), 0);
+                }}
+              />
             </li>
           ))}
         </ul>

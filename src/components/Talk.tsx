@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SayFn } from '../App';
 import { EmptyResultError, NoModelError, runOptions } from '../lib/ai';
 import { expandPrompt, type Tone } from '../lib/prompts';
-import { phrasesStore, toneStore } from '../lib/store';
+import { fringeStore, phrasesStore, toneStore } from '../lib/store';
 import { Suggestions, type SuggestState } from './Suggestions';
 
 /**
@@ -23,8 +23,7 @@ const FRINGE = [
   W('home', 'noun'), W('outside', 'noun'), W('TV', 'noun'), W('music', 'noun'), W('phone', 'noun'), W('tired', 'desc'), W('hot', 'desc'), W('cold', 'desc'),
   W('when', 'question'), W('who', 'question'), W('why', 'question'), W('how', 'question'),
 ];
-const KIND_OF = new Map([...CORE_ROWS.flat(), ...FRINGE].map(({ w, k }) => [w.toLowerCase(), k]));
-const kindOf = (w: string): Kind => KIND_OF.get(w.toLowerCase()) ?? 'social';
+const CORE_KIND = new Map([...CORE_ROWS.flat(), ...FRINGE].map(({ w, k }) => [w.toLowerCase(), k]));
 
 const LEGEND: [Kind, string][] = [
   ['people', 'People'],
@@ -55,6 +54,10 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
   const [panel, setPanel] = useState<'core' | 'more' | 'abc'>('core');
   const { tone } = toneStore.use();
   const phrases = phrasesStore.use();
+  const fringe = fringeStore.use().words;
+  const kindOf = (w: string): Kind =>
+    CORE_KIND.get(w.toLowerCase()) ?? fringe.find((x) => x.w.toLowerCase() === w.toLowerCase())?.k ?? 'social';
+  const fringeRows = Array.from({ length: Math.ceil(fringe.length / 10) }, (_, i) => fringe.slice(i * 10, i * 10 + 10));
   const seq = useRef(0);
   const taps = useRef(0);
   const keywords = [...tokens, draft.trim()].filter(Boolean).join(' ');
@@ -70,7 +73,9 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
     setState({ kind: 'loading' });
     const t = setTimeout(async () => {
       try {
-        const r = await runOptions(expandPrompt(keywords));
+        const r = await runOptions(expandPrompt(keywords), (partial) => {
+          if (n === seq.current) setState({ kind: 'loading', partial });
+        });
         if (n !== seq.current) return;
         setState({ kind: 'ready', options: r.value, source: r.source, ms: r.ms, gated: r.gated, forInput: keywords });
       } catch (e) {
@@ -247,8 +252,9 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
             ))}
           </div>
         </div>
+        <p className="board-scroll-hint">Swipe sideways for the full board, or turn your phone sideways.</p>
         {panel === 'core' && grid(CORE_ROWS)}
-        {panel === 'more' && grid([FRINGE.slice(0, 10), FRINGE.slice(10, 20)])}
+        {panel === 'more' && (fringeRows.length ? grid(fringeRows) : <p className="hint">No words yet. Add your own in Me → More words.</p>)}
         {panel === 'abc' && (
           <>
             {LETTERS.map((row) => (

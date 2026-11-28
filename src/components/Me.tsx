@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ConfirmButton } from './ConfirmButton';
 import { deviceStatus, initializeDeviceModel, selfTest, telemetry, type CallLog, type DeviceStatus, type SelfTestRow } from '../lib/ai';
 import { isConfigured } from '../lib/firebase';
 import { speak, voices } from '../lib/speech';
@@ -16,7 +17,64 @@ import {
   uid,
   updatePhrase,
   addPhrase,
+  addFringe,
+  fringeStore,
+  moveFringe,
+  removeFringe,
+  resetFringe,
+  type WordKind,
 } from '../lib/store';
+
+const KIND_LABELS: [WordKind, string][] = [
+  ['noun', 'Thing'],
+  ['people', 'Person'],
+  ['verb', 'Action'],
+  ['desc', 'Describing'],
+  ['question', 'Question'],
+  ['social', 'Little word'],
+];
+
+/** The person's own "More words" page: names, places, interests. */
+function FringeEditor() {
+  const words = fringeStore.use().words;
+  const [w, setW] = useState('');
+  const [k, setK] = useState<WordKind>('noun');
+  return (
+    <div className="card" data-scan-group>
+      <h2>More words</h2>
+      <p className="hint small">Your own words for the “More words” page on Talk — names, places, interests. Shown 10 per row, in this order.</p>
+      <ul className="chips-edit">
+        {words.map((x, i) => (
+          <li key={x.w} className={`fk-${x.k}`}>
+            <span>{x.w}</span>
+            <button className="mini" onClick={() => moveFringe(x.w, -1)} disabled={i === 0} aria-label={`Move ${x.w} earlier`}>←</button>
+            <button className="mini" onClick={() => moveFringe(x.w, 1)} disabled={i === words.length - 1} aria-label={`Move ${x.w} later`}>→</button>
+            <button className="mini" onClick={() => removeFringe(x.w)} aria-label={`Remove ${x.w}`}>✕</button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="add-fact"
+        onSubmit={(e) => {
+          e.preventDefault();
+          addFringe(w, k);
+          setW('');
+        }}
+      >
+        <label htmlFor="newword" className="sr-only">Add a word</label>
+        <input id="newword" value={w} onChange={(e) => setW(e.target.value)} placeholder="Add a word — “Priya”, “church”, “football”" />
+        <label htmlFor="newkind" className="sr-only">Word type</label>
+        <select id="newkind" value={k} onChange={(e) => setK(e.target.value as WordKind)}>
+          {KIND_LABELS.map(([v, l]) => (
+            <option key={v} value={v}>{l}</option>
+          ))}
+        </select>
+        <button className="ghost" type="submit">Add</button>
+      </form>
+      <ConfirmButton label="Reset to starter words" confirm="Yes, reset" onConfirm={resetFringe} />
+    </div>
+  );
+}
 
 const STATUS_TEXT: Record<DeviceStatus, string> = {
   available: 'Ready. Private details are only ever used here, on this device.',
@@ -25,32 +83,6 @@ const STATUS_TEXT: Record<DeviceStatus, string> = {
   unavailable: 'This device can’t run the local model. Utter uses the cloud, with private details held back.',
   unsupported: 'This browser has no on-device model. Use desktop Chrome 139+ with Gemini Nano enabled.',
 };
-
-/** Two-step confirm for anything destructive. */
-function ConfirmButton({ label, confirm, onConfirm }: { label: string; confirm: string; onConfirm: () => void }) {
-  const [asking, setAsking] = useState(false);
-  const yesRef = useRef<HTMLButtonElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const back = () => {
-    setAsking(false);
-    setTimeout(() => triggerRef.current?.focus(), 0);
-  };
-  useEffect(() => {
-    if (asking) yesRef.current?.focus();
-  }, [asking]);
-  if (!asking)
-    return (
-      <button ref={triggerRef} className="ghost small" onClick={() => setAsking(true)}>
-        {label}
-      </button>
-    );
-  return (
-    <span className="confirm" role="group" aria-label={`${label}?`}>
-      <button ref={yesRef} className="ghost small danger" onClick={() => { onConfirm(); back(); }}>{confirm}</button>
-      <button className="ghost small" onClick={back}>Cancel</button>
-    </span>
-  );
-}
 
 /** Runs one fixed, non-private prompt through each path and shows where it really ran. */
 function SelfTest() {
@@ -133,6 +165,34 @@ export function Me() {
   const [newFact, setNewFact] = useState('');
   const [newPhrase, setNewPhrase] = useState('');
   const [note, setNote] = useState('');
+  // Removing a phrase or fact is instant, with an 8-second Undo.
+  const [undo, setUndo] = useState<{ label: string; restore: () => void } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 8000);
+    return () => clearTimeout(t);
+  }, [undo]);
+  const removeFactWithUndo = (id: string) => {
+    const i = p.facts.findIndex((x) => x.id === id);
+    const item = p.facts[i];
+    if (!item) return;
+    update({ facts: p.facts.filter((x) => x.id !== id) });
+    setUndo({
+      label: `Removed fact “${item.text}”`,
+      restore: () => profileStore.set((s) => ({ ...s, facts: [...s.facts.slice(0, i), item, ...s.facts.slice(i)] })),
+    });
+  };
+  const removePhraseWithUndo = (id: string) => {
+    const items = phrasesStore.get().items;
+    const i = items.findIndex((x) => x.id === id);
+    const item = items[i];
+    if (!item) return;
+    removePhrase(id);
+    setUndo({
+      label: `Removed phrase “${item.text}”`,
+      restore: () => phrasesStore.set((s) => ({ items: [...s.items.slice(0, i), item, ...s.items.slice(i)] })),
+    });
+  };
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -171,6 +231,14 @@ export function Me() {
 
   return (
     <section className="panel me" aria-label="About me, phrases, access and privacy">
+      <div className="undo-bar" role="status">
+        {undo && (
+          <>
+            <span>{undo.label}</span>
+            <button className="ghost small" onClick={() => { undo.restore(); setUndo(null); }}>Undo</button>
+          </>
+        )}
+      </div>
       <div className="card" data-scan-group>
         <h2>About me</h2>
         <p className="hint">
@@ -204,7 +272,7 @@ export function Me() {
               >
                 {f.shareable ? 'Shareable' : 'Private'}
               </button>
-              <button className="ghost small" onClick={() => update({ facts: p.facts.filter((x) => x.id !== f.id) })} aria-label={`Remove fact: ${f.text}`}>
+              <button className="ghost small" onClick={() => removeFactWithUndo(f.id)} aria-label={`Remove fact: ${f.text}`}>
                 ✕
               </button>
             </li>
@@ -234,7 +302,7 @@ export function Me() {
               <input value={ph.text} aria-label={`Phrase ${i + 1}`} onChange={(e) => updatePhrase(ph.id, e.target.value)} />
               <button className="ghost small" onClick={() => movePhrase(ph.id, -1)} disabled={i === 0} aria-label="Move up">↑</button>
               <button className="ghost small" onClick={() => movePhrase(ph.id, 1)} disabled={i === phrases.items.length - 1} aria-label="Move down">↓</button>
-              <button className="ghost small" onClick={() => removePhrase(ph.id)} aria-label={`Remove phrase: ${ph.text}`}>✕</button>
+              <button className="ghost small" onClick={() => removePhraseWithUndo(ph.id)} aria-label={`Remove phrase: ${ph.text}`}>✕</button>
             </li>
           ))}
         </ul>
@@ -251,6 +319,8 @@ export function Me() {
           <button className="ghost" type="submit">Add</button>
         </form>
       </div>
+
+      <FringeEditor />
 
       <div className="card" data-scan-group>
         <h2>My voice</h2>
@@ -308,6 +378,11 @@ export function Me() {
           <span>Scan speed</span>
           <input type="range" min={600} max={3000} step={100} value={settings.scanMs} onChange={(e) => setS({ scanMs: Number(e.target.value) })} />
           <span className="muted">{(settings.scanMs / 1000).toFixed(1)} s</span>
+        </label>
+        <label className="field">
+          <span>Start delay</span>
+          <input type="range" min={0} max={3000} step={100} value={settings.scanStartMs ?? 800} onChange={(e) => setS({ scanStartMs: Number(e.target.value) })} />
+          <span className="muted">{((settings.scanStartMs ?? 800) / 1000).toFixed(1)} s</span>
         </label>
         <label className="field toggle">
           <span>Dark mode</span>

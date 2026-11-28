@@ -135,11 +135,11 @@ export function Scanner() {
       else select();
     };
     addEventListener('keydown', onKey, true);
-    // Short pause before the first highlight so the person can get ready.
+    // Pause before the first highlight so the person can get ready (adjustable in Me → Access).
     const first = window.setTimeout(() => {
       step();
       restart();
-    }, 800);
+    }, s.scanStartMs ?? 800);
     return () => {
       clearTimeout(first);
       clearTimeout(pending);
@@ -147,7 +147,7 @@ export function Scanner() {
       removeEventListener('keydown', onKey, true);
       clear();
     };
-  }, [s.scanning, s.scanMs, s.twoSwitch, s.scanAudio]);
+  }, [s.scanning, s.scanMs, s.twoSwitch, s.scanAudio, s.scanStartMs]);
 
   if (!s.scanning) return null;
   return (

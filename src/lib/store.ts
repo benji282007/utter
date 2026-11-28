@@ -113,7 +113,9 @@ export const settingsStore = createStore<{
   twoSwitch: boolean;
   scanAudio: boolean;
   emergencyText: string;
+  scanStartMs: number;
 }>('utter.settings', {
+  scanStartMs: 800,
   dark: prefersDark,
   twoSwitch: false,
   scanAudio: false,
@@ -166,6 +168,7 @@ export function exportAll(): string {
       profile: profileStore.get(),
       phrases: phrasesStore.get(),
       memory: memoryStore.get(),
+      fringe: fringeStore.get(),
       settings: settingsStore.get(),
     },
     null,
@@ -184,12 +187,19 @@ export function importAll(json: string) {
   const d = JSON.parse(json);
   if (d?.app !== 'utter') throw new Error('Not an Utter backup file');
 
+  // Ids must be unique, or editing one item would change its duplicate too.
+  const seen = new Set<string>();
+  const uniq = (id: string | undefined) => {
+    const v = id && !seen.has(id) ? id : uid();
+    seen.add(v);
+    return v;
+  };
   const pr = d.profile ?? {};
   const facts = Array.isArray(pr.facts)
     ? pr.facts
         .filter((f: unknown) => f && typeof (f as Fact).text === 'string')
         .slice(0, 100)
-        .map((f: Fact) => ({ id: str(f.id, 40) || uid(), text: f.text.slice(0, 300), shareable: f.shareable === true }))
+        .map((f: Fact) => ({ id: uniq(str(f.id, 40)), text: f.text.slice(0, 300), shareable: f.shareable === true }))
     : undefined;
   const profile = defined({ name: str(pr.name, 80), voiceURI: str(pr.voiceURI, 300), rate: num(pr.rate, 0.6, 1.6), style: str(pr.style, 200), facts });
 
@@ -197,7 +207,7 @@ export function importAll(json: string) {
     ? d.phrases.items
         .filter((p: unknown) => p && typeof (p as Phrase).text === 'string' && (p as Phrase).text.trim())
         .slice(0, 300)
-        .map((p: Phrase) => ({ id: str(p.id, 40) || uid(), text: p.text.slice(0, 300), authored: p.authored !== false }))
+        .map((p: Phrase) => ({ id: uniq(str(p.id, 40)), text: p.text.slice(0, 300), authored: p.authored !== false }))
     : undefined;
 
   const memIn = d.memory?.phrases;
@@ -220,10 +230,55 @@ export function importAll(json: string) {
     twoSwitch: bool(st.twoSwitch),
     scanAudio: bool(st.scanAudio),
     emergencyText: str(st.emergencyText, 300),
+    scanStartMs: num(st.scanStartMs, 0, 3000),
   });
 
+  const KINDS = ['people', 'verb', 'desc', 'question', 'noun', 'social'];
+  const fr = Array.isArray(d.fringe?.words)
+    ? d.fringe.words
+        .filter((x: unknown) => x && typeof (x as FringeWord).w === 'string' && (x as FringeWord).w.trim())
+        .slice(0, 60)
+        .map((x: FringeWord) => ({ w: x.w.trim().slice(0, 30), k: KINDS.includes(x.k) ? x.k : 'noun' }))
+    : undefined;
+  if (fr) fringeStore.set({ words: fr });
   profileStore.set((s) => ({ ...s, ...profile }));
   if (items) phrasesStore.set({ items });
   if (memory) memoryStore.set({ phrases: memory });
   settingsStore.set((s) => ({ ...s, ...settings }));
+}
+
+/**
+ * "More words": the person's own fringe vocabulary (names, places, interests). Editable in Me,
+ * shown in the order they set, 10 per row.
+ */
+export type WordKind = 'people' | 'verb' | 'desc' | 'question' | 'noun' | 'social';
+export type FringeWord = { w: string; k: WordKind };
+const DEFAULT_FRINGE: FringeWord[] = [
+  { w: 'water', k: 'noun' }, { w: 'food', k: 'noun' }, { w: 'bathroom', k: 'noun' }, { w: 'bed', k: 'noun' },
+  { w: 'pain', k: 'noun' }, { w: 'medicine', k: 'noun' }, { w: 'doctor', k: 'noun' }, { w: 'family', k: 'noun' },
+  { w: 'home', k: 'noun' }, { w: 'outside', k: 'noun' }, { w: 'TV', k: 'noun' }, { w: 'music', k: 'noun' },
+  { w: 'phone', k: 'noun' }, { w: 'tired', k: 'desc' }, { w: 'hot', k: 'desc' }, { w: 'cold', k: 'desc' },
+  { w: 'when', k: 'question' }, { w: 'who', k: 'question' }, { w: 'why', k: 'question' }, { w: 'how', k: 'question' },
+];
+export const fringeStore = createStore<{ words: FringeWord[] }>('utter.fringe', { words: DEFAULT_FRINGE });
+export function addFringe(w: string, k: WordKind) {
+  const t = w.trim().slice(0, 30);
+  if (!t) return;
+  fringeStore.set((s) => (s.words.some((x) => x.w.toLowerCase() === t.toLowerCase()) ? s : { words: [...s.words, { w: t, k }].slice(0, 60) }));
+}
+export function removeFringe(w: string) {
+  fringeStore.set((s) => ({ words: s.words.filter((x) => x.w !== w) }));
+}
+export function moveFringe(w: string, dir: -1 | 1) {
+  fringeStore.set((s) => {
+    const i = s.words.findIndex((x) => x.w === w);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= s.words.length) return s;
+    const words = [...s.words];
+    [words[i], words[j]] = [words[j], words[i]];
+    return { words };
+  });
+}
+export function resetFringe() {
+  fringeStore.set({ words: DEFAULT_FRINGE });
 }

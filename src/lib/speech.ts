@@ -10,6 +10,9 @@ export type SpeakOpts = {
 };
 
 let urgent = false;
+/** True while the person's own message (not a scan cue) is being spoken. */
+let realSpeaking = false;
+let cueSpeaking = false;
 /** While the Help alarm is active, nothing else (like scan cues) may interrupt it. */
 export function setUrgent(on: boolean) {
   urgent = on;
@@ -27,6 +30,11 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
     const voice = synth.getVoices().find((v) => v.voiceURI === voiceURI);
     if (voice) u.voice = voice;
     u.rate = rate || 1;
+    realSpeaking = true;
+    cueSpeaking = false;
+    u.onend = u.onerror = () => {
+      realSpeaking = false;
+    };
     synth.speak(u);
   }
   if (opts.record === false) return;
@@ -48,10 +56,16 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
  */
 export function cue(text: string) {
   const synth = window.speechSynthesis;
-  if (!synth || urgent || synth.speaking || synth.pending) return;
+  // Never interrupt the alarm or the person's own message; a previous cue is simply replaced.
+  if (!synth || urgent || realSpeaking) return;
+  if (cueSpeaking) synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.volume = 0.5;
   u.rate = 1.3;
+  cueSpeaking = true;
+  u.onend = u.onerror = () => {
+    cueSpeaking = false;
+  };
   synth.speak(u);
 }
 

@@ -65,7 +65,9 @@ export function Listen({
     markStart();
     setState({ kind: 'loading' });
     try {
-      const r = await runOptions(replyPrompt(t));
+      const r = await runOptions(replyPrompt(t), (partial) => {
+        if (n === seq.current && alive.current) setState({ kind: 'loading', partial });
+      });
       if (n !== seq.current) return;
       setState({ kind: 'ready', options: r.value, source: r.source, ms: r.ms, gated: r.gated, forInput: t });
     } catch (e) {

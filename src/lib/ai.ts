@@ -181,10 +181,53 @@ const cleanOne = (s: unknown) =>
 
 /** Reply cards are positional (Yes / No / Ask back / Facts): never shift them, require all four. */
 function slotOptions(list: unknown): string[] {
-  if (!Array.isArray(list) || list.length < 4) throw new EmptyResultError();
+  if (!Array.isArray(list) || list.length < 3) throw new EmptyResultError();
   const out = list.slice(0, 4).map(cleanOne);
-  if (out.some((o) => !o)) throw new EmptyResultError();
+  if (out.slice(0, 3).some((o) => !o)) throw new EmptyResultError();
+  // The schema allows 3; the 4th ("using what I told you") falls back to a neutral, fact-free reply.
+  if (!out[3]) out[3] = 'Let me think about that.';
   return out;
+}
+
+/** Pulls the strings already completed inside a partially streamed {"options": [...]} JSON. */
+function partialOptions(acc: string): string[] {
+  const start = acc.indexOf('[');
+  if (start < 0) return [];
+  const out: string[] = [];
+  const re = /"((?:[^"\\]|\\.)*)"\s*(?=[,\]])/g;
+  re.lastIndex = start;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(acc))) {
+    try {
+      out.push(JSON.parse(`"${m[1]}"`));
+    } catch {
+      /* incomplete escape */
+    }
+  }
+  return out.map(cleanOne).filter(Boolean);
+}
+
+/** Streams a response, reporting each completed suggestion as soon as its string closes. */
+async function streamText(m: GenerativeModel, prompt: string, onPartial?: (o: string[]) => void) {
+  const r = await m.generateContentStream(prompt);
+  let acc = '';
+  let shown = 0;
+  for await (const chunk of r.stream) {
+    try {
+      acc += chunk.text();
+    } catch {
+      continue;
+    }
+    if (onPartial) {
+      const parts = partialOptions(acc);
+      if (parts.length > shown) {
+        shown = parts.length;
+        onPartial(parts);
+      }
+    }
+  }
+  const resp = await r.response;
+  return { text: acc || resp.text(), source: resp.inferenceSource };
 }
 
 function cleanOptions(list: unknown, max: number): string[] {
@@ -229,7 +272,7 @@ export type GatedPrompt = {
 
 export type Result<T> = { value: T; source: Source; ms: number; gated: boolean };
 
-export async function runOptions(p: GatedPrompt): Promise<Result<string[]>> {
+export async function runOptions(p: GatedPrompt, onPartial?: (o: string[]) => void): Promise<Result<string[]>> {
   const max = Math.max(3, Math.min(6, Number(config('max_suggestions')) || 4));
   const status = await deviceStatus();
   const t0 = performance.now();
@@ -238,8 +281,8 @@ export async function runOptions(p: GatedPrompt): Promise<Result<string[]>> {
   const hasPrivate = p.heldBack.length > 0;
   if (hasPrivate && status === 'available') {
     try {
-      const r = await privateModel().generateContent(p.privatePrompt);
-      const raw = parseJson<{ options: string[] }>(r.response.text()).options;
+      const r = await streamText(privateModel(), p.privatePrompt, onPartial);
+      const raw = parseJson<{ options: string[] }>(r.text).options;
       const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
       if (value.length) {
         const ms = Math.round(performance.now() - t0);
@@ -254,9 +297,9 @@ export async function runOptions(p: GatedPrompt): Promise<Result<string[]>> {
   if (!navigator.onLine && status !== 'available') throw new NoModelError();
 
   // Rule 1: everything else prefers on-device and falls back to cloud.
-  const r = await fastModel().generateContent(p.publicPrompt);
-  const source = toSource(r.response.inferenceSource);
-  const raw = parseJson<{ options: string[] }>(r.response.text()).options;
+  const r = await streamText(fastModel(), p.publicPrompt, onPartial);
+  const source = toSource(r.source);
+  const raw = parseJson<{ options: string[] }>(r.text).options;
   const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
   if (!value.length) throw new EmptyResultError();
   const ms = Math.round(performance.now() - t0);
@@ -332,5 +375,37 @@ export async function selfTest(): Promise<{ text: DeviceStatus; image: DeviceSta
   rows.push(text === 'available' ? await run('Private (on-device only)', 'ONLY_ON_DEVICE', privateModel) : { path: 'Private (on-device only)', mode: 'ONLY_ON_DEVICE', ok: false, error: `On-device model: ${text}` });
   rows.push(await run('Fast (prefer on-device)', 'PREFER_ON_DEVICE', fastModel));
   rows.push(navigator.onLine ? await run('Cloud only (comparison)', 'ONLY_IN_CLOUD', cloudOnlyModel) : { path: 'Cloud only (comparison)', mode: 'ONLY_IN_CLOUD', ok: false, error: 'Offline' });
+  rows.push(await sceneTest());
   return { text, image, online: navigator.onLine, rows };
+}
+
+/** Draws a tiny menu, sends it through the multimodal scene model, and checks it read the dishes. */
+async function sceneTest(): Promise<SelfTestRow> {
+  const path = 'Photo board (multimodal)';
+  const mode = 'PREFER_IN_CLOUD';
+  const t0 = performance.now();
+  try {
+    const c = document.createElement('canvas');
+    c.width = 360;
+    c.height = 220;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#111';
+    g.font = 'bold 26px sans-serif';
+    g.fillText('CAFE MENU', 20, 40);
+    g.font = '22px sans-serif';
+    ['Tea  $2', 'Pancakes  $6', 'Tomato soup  $5'].forEach((t, i) => g.fillText(t, 20, 90 + i * 40));
+    const data = c.toDataURL('image/jpeg', 0.9).split(',')[1];
+    const r = await sceneModel().generateContent([
+      { type: 'text', text: 'List what this menu offers as JSON: {"title": "...", "phrases": ["I would like ..."]}' },
+      { type: 'inlineData', inlineData: { data, mimeType: 'image/jpeg' } },
+    ]);
+    const parsed = parseJson<SceneBoard>(r.response.text());
+    const all = JSON.stringify(parsed).toLowerCase();
+    const ok = ['tea', 'pancake', 'soup'].filter((w) => all.includes(w)).length >= 2;
+    return { path, mode, ok, source: toSource(r.response.inferenceSource), ms: Math.round(performance.now() - t0), sample: parsed.phrases?.[0] };
+  } catch (e) {
+    return { path, mode, ok: false, ms: Math.round(performance.now() - t0), error: (e as Error).message?.slice(0, 140) };
+  }
 }
