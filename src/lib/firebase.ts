@@ -40,16 +40,20 @@ if (isConfigured) {
 
   // App Check is required by Firebase AI Logic. Production uses reCAPTCHA Enterprise;
   // local dev and hackathon judging use the debug provider (accepted by the rules).
+  // Production: reCAPTCHA Enterprise (score-based, invisible). The debug token is only ever used in
+  // local development builds and is never included in the production bundle.
   const recaptchaKey = env.VITE_RECAPTCHA_ENTERPRISE_KEY;
-  if (!recaptchaKey) {
+  const useDebug = import.meta.env.DEV || !recaptchaKey;
+  if (import.meta.env.DEV) {
     (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
       env.VITE_APPCHECK_DEBUG_TOKEN || true;
   }
   try {
     initializeAppCheck(app, {
-      provider: recaptchaKey
-        ? new ReCaptchaEnterpriseProvider(recaptchaKey)
-        : new CustomProvider({ getToken: () => Promise.reject(new Error('debug provider in use')) }),
+      provider:
+        !useDebug && recaptchaKey
+          ? new ReCaptchaEnterpriseProvider(recaptchaKey)
+          : new CustomProvider({ getToken: () => Promise.reject(new Error('App Check debug provider (development only)')) }),
       isTokenAutoRefreshEnabled: true,
     });
   } catch (e) {

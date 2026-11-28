@@ -311,8 +311,11 @@ export async function runOptions(p: GatedPrompt, onPartial?: (o: string[]) => vo
   const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
   if (!value.length) throw new EmptyResultError();
   const ms = Math.round(performance.now() - t0);
-  // Only count it as "held back" when the cloud really got less than the full prompt.
-  const gated = source === 'in_cloud' && hasPrivate;
+  // "Held back" whenever the cloud received the shareable prompt (it won, or it was raced).
+  const gated = (source === 'in_cloud' || r.raced) && hasPrivate;
+  // A raced cloud call that lost still left the device: log it too.
+  if (r.raced && source === 'on_device')
+    record({ task: p.task, source: 'in_cloud', ms: Math.round(performance.now() - t0), privateContext: false, gated: hasPrivate, raced: true, sent: clip(p.publicPrompt), heldBack: p.heldBack });
   record({
     task: p.task,
     source,

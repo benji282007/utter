@@ -276,7 +276,17 @@ export function Talk({ onSpeak, onEdit, markStart }: { onSpeak: SayFn; onEdit: (
         </div>
         {!compact && <p className="board-scroll-hint">Swipe sideways for the full board, or turn your phone sideways.</p>}
         {panel === 'core' && (compact ? <div className="compact">{grid(COMPACT_ROWS)}</div> : grid(CORE_ROWS))}
-        {panel === 'more' && (fringeRows.length ? grid(fringeRows) : <p className="hint">No words yet. Add your own in Me → More words.</p>)}
+        {panel === 'more' &&
+          (fringeRows.length ? (
+            // Phones: 5 per row in the same order, so nothing scrolls sideways.
+            compact ? (
+              <div className="compact">{grid(Array.from({ length: Math.ceil(fringe.length / 5) }, (_, i) => fringe.slice(i * 5, i * 5 + 5)))}</div>
+            ) : (
+              grid(fringeRows)
+            )
+          ) : (
+            <p className="hint">No words yet. Add your own in Me → More words.</p>
+          ))}
         {panel === 'abc' && (
           <>
             {LETTERS.map((row) => (

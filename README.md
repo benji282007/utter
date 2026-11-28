@@ -133,7 +133,7 @@ accessibility auditor and a senior engineer. That work led to:
 ## Firebase products used
 
 - **Firebase AI Logic** (`firebase/ai`) with hybrid inference: Gemini Nano on device, Gemini in the cloud
-- **App Check**, required by AI Logic: the debug provider for local use and judging, and reCAPTCHA Enterprise when a site key is configured
+- **App Check**, required by AI Logic: **reCAPTCHA Enterprise** (score-based and invisible) protects the live site. A debug token is used only in local development builds and never ships in production (`.env.production.local` blanks it)
 - **Authentication**, anonymous, so boards sync across a person's devices with no sign-up form
 - **Cloud Firestore**: boards at `users/{uid}/boards`, with an offline persistent cache and owner-only, schema-checked security rules
 - **Remote Config**: cloud model names and the number of suggestions
