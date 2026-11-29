@@ -272,7 +272,15 @@ export type GatedPrompt = {
   publicPrompt: string;
   /** What the private prompt contains that the public one does not (e.g. "Your name", "2 private facts"). */
   heldBack: string[];
+  /** Placeholder -> private word, for words masked out of the public prompt (e.g. "[private 1]" -> "Priya"). */
+  restore?: Record<string, string>;
 };
+
+/** Puts masked private words back into suggestions that came from the cloud. */
+function unmask(list: string[], restore?: Record<string, string>): string[] {
+  if (!restore || !Object.keys(restore).length) return list;
+  return list.map((s) => Object.entries(restore).reduce((acc, [token, term]) => acc.split(token).join(term), s));
+}
 
 export type Result<T> = { value: T; source: Source; ms: number; gated: boolean };
 
@@ -302,13 +310,14 @@ export async function runOptions(p: GatedPrompt, onPartial?: (o: string[]) => vo
 
   // Rule 1: everything else prefers on-device and falls back to cloud. If the local model is ready but
   // slow to produce its first words, the (shareable) prompt is raced in the cloud: whichever finishes first wins.
+  const showPartial = onPartial ? (o: string[]) => onPartial(unmask(o, p.restore)) : undefined;
   const r =
     status === 'available' && navigator.onLine
-      ? await raceDeviceCloud(p.publicPrompt, onPartial, p.task === 'reply', max)
-      : { ...(await streamText(fastModel(), p.publicPrompt, onPartial, p.task === 'reply', max)), raced: false };
+      ? await raceDeviceCloud(p.publicPrompt, showPartial, p.task === 'reply', max)
+      : { ...(await streamText(fastModel(), p.publicPrompt, showPartial, p.task === 'reply', max)), raced: false };
   const source = toSource(r.source);
   const raw = parseJson<{ options: string[] }>(r.text).options;
-  const value = p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max);
+  const value = unmask(p.task === 'reply' ? slotOptions(raw) : cleanOptions(raw, max), p.restore);
   if (!value.length) throw new EmptyResultError();
   const ms = Math.round(performance.now() - t0);
   // "Held back" whenever the cloud received the shareable prompt (it won, or it was raced).

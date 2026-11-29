@@ -62,17 +62,67 @@ const ROLE =
   'You help a person who cannot speak aloud say what THEY mean. Write in first person, plain everyday spoken English. ' +
   'Never add requests, facts, people, places or feelings they did not express. No poetry, no narration, no explanations.';
 
-function gated(task: GatedPrompt['task'], build: (ctx: string) => string): GatedPrompt {
+// Words in private facts that are not names or terms worth hiding.
+const COMMON = new Set(['i', 'my', 'me', 'have', 'has', 'is', 'am', 'the', 'a', 'an', 'and', 'of', 'to', 'in', 'on', 'with', 'daughter', 'son', 'wife', 'husband', 'mum', 'mom', 'dad', 'friend', 'love', 'like', 'live', 'work', 'at']);
+
+/**
+ * Private terms: the person's name, plus names and terms inside Private facts (e.g. "Priya", "ALS").
+ * Anything bound for the cloud has them swapped for placeholders, which are swapped back in the answer,
+ * so even words the person types never reveal them.
+ */
+function privateTerms(): string[] {
+  const p = profileStore.get();
+  const terms = new Set<string>();
+  if (p.name.trim()) terms.add(p.name.trim());
+  for (const f of p.facts) {
+    if (f.shareable) continue;
+    for (const w of f.text.split(/[^\p{L}\p{N}'’-]+/u)) {
+      if (w.length < 2 || COMMON.has(w.toLowerCase())) continue;
+      if (/^\p{Lu}/u.test(w)) terms.add(w); // names and acronyms (Priya, ALS)
+    }
+  }
+  return [...terms].sort((a, b) => b.length - a.length);
+}
+
+export function mask(text: string, terms: string[], map: Record<string, string>): string {
+  let out = text;
+  for (const term of terms) {
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu');
+    if (!re.test(out)) continue;
+    let token = Object.keys(map).find((k) => map[k].toLowerCase() === term.toLowerCase());
+    if (!token) {
+      token = `[private ${Object.keys(map).length + 1}]`;
+      map[token] = term;
+    }
+    out = out.replace(re, token);
+  }
+  return out;
+}
+
+function gated(task: GatedPrompt['task'], input: string, build: (ctx: string, input: string) => string): GatedPrompt {
   const priv = context(true);
   const pub = context(false);
-  return { task, privatePrompt: build(priv.text), publicPrompt: build(pub.text), heldBack: pub.heldBack };
+  const restore: Record<string, string> = {};
+  const maskedInput = mask(input, privateTerms(), restore);
+  const heldBack = [...pub.heldBack, ...Object.entries(restore).map(([token, term]) => `“${term}” sent as ${token}`)];
+  const keepTokens = Object.keys(restore).length
+    ? `\nKeep any ${Object.keys(restore).join(', ')} placeholders exactly as written; they stand for private words.`
+    : '';
+  return {
+    task,
+    privatePrompt: build(priv.text, input),
+    publicPrompt: build(pub.text, maskedInput) + keepTokens,
+    heldBack,
+    restore,
+  };
 }
 
 export function expandPrompt(keywords: string): GatedPrompt {
   return gated(
     'expand',
-    (ctx) =>
-      `${ROLE}\n${ctx}\n\nThey tapped these words, in this order: "${keywords}".\n` +
+    keywords,
+    (ctx, kw) =>
+      `${ROLE}\n${ctx}\n\nThey tapped these words, in this order: "${kw}".\n` +
       'Write 4 short sentences (under 14 words) that say exactly what these words mean. ' +
       'Sentence 1 MUST be their own words in the same order with only the smallest grammar fixes ' +
       '(add only little words like a, the, is, to, some) — this keeps their own voice first. ' +
@@ -84,8 +134,9 @@ export function expandPrompt(keywords: string): GatedPrompt {
 export function replyPrompt(partnerSaid: string): GatedPrompt {
   return gated(
     'reply',
-    (ctx) =>
-      `${ROLE}\n${ctx}\n\nSomeone just said to them: "${partnerSaid.slice(0, 300)}".\n` +
+    partnerSaid.slice(0, 300),
+    (ctx, said) =>
+      `${ROLE}\n${ctx}\n\nSomeone just said to them: "${said}".\n` +
       'Write exactly 4 replies they could say back, each under 14 words, in this order: ' +
       '1) a positive answer (yes / agree / sounds good), 2) a negative answer (no / not now / I\'m not sure), ' +
       '3) a short follow-up question, ' +

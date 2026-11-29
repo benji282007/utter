@@ -75,7 +75,7 @@ editable.
 |---|---|---|
 | Sentence and reply suggestions | **On-device first** (`PREFER_ON_DEVICE`) | Speed: talking can't wait on the network, and it has to work in a hospital basement or abroad. |
 | Anything that includes the person's name, private facts, voice memory or conversation history | **On-device only** (`ONLY_ON_DEVICE`) | A person's speech and medical details shouldn't go to a server. |
-| The same request when no local model is ready | **Cloud, with private details removed** | Phones and older laptops still get help. The prompt is rebuilt with only the details marked *Shareable*. |
+| The same request when no local model is ready | **Cloud, with private details removed** | Phones and older laptops still get help. The prompt is rebuilt with only the details marked *Shareable*, and private names or terms the person types or hears (e.g. "Priya", "ALS") are swapped for placeholders like `[private 1]` before sending, then swapped back in the answer. |
 | Reading a photo of a place | **Cloud first** (`PREFER_IN_CLOUD`), on-device multimodal when offline | Vision is heavier work. Offline, Gemini Nano still builds the board. |
 
 Every call records where it really ran (`response.inferenceSource`; anything unknown counts as cloud) and how long

@@ -89,3 +89,23 @@ describe('importAll (backup validation)', () => {
     ]);
   });
 });
+
+import { mask, expandPrompt } from '../src/lib/prompts';
+
+describe('mask (private words never reach the cloud)', () => {
+  it('replaces private terms case-insensitively as whole words, reusing placeholders', () => {
+    const map: Record<string, string> = {};
+    expect(mask('priya pick up 5, tell PRIYA', ['Priya', 'ALS'], map)).toBe('[private 1] pick up 5, tell [private 1]');
+    expect(map).toEqual({ '[private 1]': 'Priya' });
+    expect(mask('Priyanka and also', ['Priya', 'ALS'], {})).toBe('Priyanka and also');
+  });
+  it('the public prompt hides private words the person typed, the private one keeps them', () => {
+    profileStore.set((s) => ({ ...s, name: 'Sam', facts: [{ id: 'x', text: 'my daughter is Priya', shareable: false }, { id: 'y', text: 'I have ALS', shareable: false }] }));
+    const g = expandPrompt('priya pick up 5');
+    expect(g.publicPrompt).not.toMatch(/priya/i);
+    expect(g.publicPrompt).toContain('[private 1] pick up 5');
+    expect(g.privatePrompt).toContain('priya pick up 5');
+    expect(g.restore).toEqual({ '[private 1]': 'Priya' });
+    expect(g.heldBack.join(' ')).toContain('“Priya” sent as [private 1]');
+  });
+});
