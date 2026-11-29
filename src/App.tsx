@@ -3,10 +3,10 @@ import { Listen } from './components/Listen';
 import { Me } from './components/Me';
 import { Places } from './components/Places';
 import { Scanner } from './components/Scanner';
-import { Talk } from './components/Talk';
+import { QUICK, Talk } from './components/Talk';
 import { deviceStatus, type DeviceStatus } from './lib/ai';
 import { isConfigured } from './lib/firebase';
-import { setUrgent, speak } from './lib/speech';
+import { initVoice, setUrgent, speak, stopSpeech } from './lib/speech';
 import { addPhrase, phrasesStore, settingsStore } from './lib/store';
 
 type Tab = 'talk' | 'listen' | 'places' | 'me';
@@ -209,6 +209,9 @@ export default function App() {
     document.documentElement.dataset.theme = settings.dark ? 'dark' : 'light';
   }, [settings.dark]);
 
+  // A chosen natural voice loads in the background; the alarm, quick replies and My phrases are prepared first.
+  useEffect(() => initVoice(() => [...QUICK.map((q) => q.t), ...phrasesStore.get().items.map((p) => p.text)]), []);
+
   const markStart = () => {
     if (startedAt.current === null) startedAt.current = Date.now();
   };
@@ -244,7 +247,7 @@ export default function App() {
     clearInterval(alarm.current);
     alarm.current = undefined;
     setUrgent(false);
-    window.speechSynthesis?.cancel();
+    stopSpeech();
     setPartner(null);
   }, []);
 

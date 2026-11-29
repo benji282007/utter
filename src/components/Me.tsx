@@ -3,6 +3,7 @@ import { ConfirmButton } from './ConfirmButton';
 import { deviceStatus, initializeDeviceModel, selfTest, telemetry, type CallLog, type DeviceStatus, type SelfTestRow } from '../lib/ai';
 import { isConfigured } from '../lib/firebase';
 import { bestVoice, isNoveltyVoice, speak, voices } from '../lib/speech';
+import { NEURAL_PREFIX, NEURAL_VOICES, isNeural, loadNeural, neuralState, onNeuralState } from '../lib/neuralVoice';
 import {
   DEFAULT_EMERGENCY,
   exportAll,
@@ -85,6 +86,23 @@ const STATUS_TEXT: Record<DeviceStatus, string> = {
 };
 
 /** Runs one fixed, non-private prompt through each path and shows where it really ran. */
+function NeuralStatus() {
+  const [st, setSt] = useState(neuralState());
+  useEffect(() => onNeuralState(setSt), []);
+  useEffect(() => {
+    loadNeural().catch(() => {});
+  }, []);
+  return (
+    <p className="hint" role="status" aria-live="polite">
+      {st.status === 'ready'
+        ? 'Natural voice ready. It runs on this device: your words are never sent anywhere to be spoken, and it works offline.'
+        : st.status === 'error'
+          ? `Couldn’t load the natural voice (${st.error}). The system voice speaks instead.`
+          : `Downloading the natural voice once${st.sizeMB ? ` (about ${st.sizeMB} MB)` : ''} — ${Math.round(st.progress * 100)}%. Until it’s ready, the system voice speaks.`}
+    </p>
+  );
+}
+
 function SelfTest() {
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<Awaited<ReturnType<typeof selfTest>> | null>(null);
@@ -335,8 +353,20 @@ export function Me() {
         <h2>My voice</h2>
         <label className="field">
           <span>Voice</span>
-          <select value={p.voiceURI} onChange={(e) => update({ voiceURI: e.target.value })}>
+          <select
+            value={p.voiceURI}
+            onChange={(e) => {
+              update({ voiceURI: e.target.value });
+              if (isNeural(e.target.value)) loadNeural().catch(() => {});
+            }}
+          >
             <option value="">Automatic{vs.length && bestVoice() ? ` (${bestVoice()!.name})` : ''}</option>
+            <optgroup label="Natural voices — run on this device">
+              {NEURAL_VOICES.map((v) => (
+                <option key={v.id} value={NEURAL_PREFIX + v.id}>{v.label}</option>
+              ))}
+            </optgroup>
+            <optgroup label="System voices">
             {vs
               .filter((v) => v.lang.startsWith('en') && !isNoveltyVoice(v))
               .map((v) => (
@@ -344,8 +374,10 @@ export function Me() {
                   {v.name} {v.localService ? '· offline' : ''}
                 </option>
               ))}
+            </optgroup>
           </select>
         </label>
+        {isNeural(p.voiceURI) && <NeuralStatus />}
         <label className="field">
           <span>Speed</span>
           <input type="range" min={0.6} max={1.6} step={0.1} value={p.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />

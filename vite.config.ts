@@ -21,7 +21,9 @@ function swBuildId(): Plugin {
       const id = Date.now().toString(36)
       // Precache the hashed build assets so the very first visit already works offline.
       const assetsDir = resolve(outDir, 'assets')
-      const assets = existsSync(assetsDir) ? readdirSync(assetsDir).map((f) => `/assets/${f}`) : []
+      // The natural-voice engine (kokoro, ONNX runtime) is large and optional: it is cached when first used, not up front.
+      const optional = /^(kokoro-|ort-wasm)/
+      const assets = existsSync(assetsDir) ? readdirSync(assetsDir).filter((f) => !optional.test(f)).map((f) => `/assets/${f}`) : []
       writeFileSync(
         file,
         readFileSync(file, 'utf8')

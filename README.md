@@ -44,6 +44,10 @@ shared.
   - One switch (timed) or two switches (step and select).
   - Optional spoken cues, a "back" stop in every row, a start delay, and protection against a held key repeating.
   - Works on every screen, including the ABC board.
+- **Natural on-device voices** (Me → My voice): George, Lewis, Michael, Emma and Heart, from the open Kokoro-82M model running in the browser.
+  - The text is spoken on the device and is never sent anywhere. Only the model is downloaded, once: about 330 MB where WebGPU is available, about 90 MB otherwise. After that it works offline.
+  - On WebGPU a new sentence starts in about 0.6–0.9 s. Suggestions, quick replies, My phrases and the emergency message are prepared in the background, so tapping one starts in under 0.1 s.
+  - Until the model is ready, or if it can't load, the system voice speaks instead. Speech is never delayed waiting for it.
 - **Voice memory**: sentences the person **wrote or edited themselves** become style examples for private, on-device prompts. AI sentences picked unchanged are not included.
 - **Backup**: export and import phrases, facts, voice memory and settings as a JSON file.
 - **Offline-first**: a versioned service worker, local speech voices, and Firestore's persistent offline cache.

@@ -56,7 +56,7 @@ const LEGEND: [Kind, string][] = [
 
 const LETTERS = ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz'];
 
-const QUICK: { t: string; cls?: string; icon: string }[] = [
+export const QUICK: { t: string; cls?: string; icon: string }[] = [
   { t: 'Yes', cls: 'yes', icon: '✓' },
   { t: 'No', cls: 'no', icon: '✕' },
   { t: 'Wait, I’m typing', icon: '…' },

@@ -1,4 +1,5 @@
-import { addTurn, historyStore, profileStore, remember } from './store';
+import { addTurn, historyStore, profileStore, remember, settingsStore } from './store';
+import { NEURAL_PREFIX, isNeural, loadNeural, neuralSpeaking, prepareNeural, speakNeural, stopNeural } from './neuralVoice';
 
 export type SpeakOpts = {
   /** false: speak only (emergency, replays). Nothing is logged. */
@@ -21,7 +22,35 @@ const own = (u: SpeechSynthesisUtterance, kind: 'message' | 'cue') => {
 };
 /** True while the person's message is playing. Checks the engine too, in case a browser never fires onend. */
 const messagePlaying = () =>
-  current?.kind === 'message' && !!(window.speechSynthesis?.speaking || window.speechSynthesis?.pending);
+  neuralSpeaking() || (current?.kind === 'message' && !!(window.speechSynthesis?.speaking || window.speechSynthesis?.pending));
+
+/** Prepares audio for phrases that may be spoken next (only with a natural on-device voice). */
+export function prepare(texts: string[]) {
+  const { voiceURI, rate } = profileStore.get();
+  if (isNeural(voiceURI)) prepareNeural(texts, voiceURI.slice(NEURAL_PREFIX.length), rate || 1);
+}
+
+/**
+ * Starts loading the natural voice at app start if the person chose one, then prepares the phrases
+ * most likely to be needed at once: the emergency message first, then the given phrases.
+ */
+export function initVoice(phrases: () => string[] = () => []) {
+  if (!isNeural(profileStore.get().voiceURI)) return;
+  loadNeural()
+    .then(() => {
+      const { voiceURI, rate } = profileStore.get();
+      // The emergency message is pinned so it is always ready; then quick replies and My phrases.
+      prepareNeural([settingsStore.get().emergencyText], voiceURI.slice(NEURAL_PREFIX.length), rate || 1, { pin: true });
+      prepare(phrases());
+    })
+    .catch(() => {});
+}
+
+/** Stops whatever is being said, by either engine. */
+export function stopSpeech() {
+  stopNeural();
+  window.speechSynthesis?.cancel();
+}
 /** While the Help alarm is active, nothing else (like scan cues) may interrupt it. */
 export function setUrgent(on: boolean) {
   urgent = on;
@@ -59,16 +88,26 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
   const t = text.trim();
   if (!t) return;
   const synth = window.speechSynthesis;
-  if (synth) {
+  const { voiceURI, rate } = profileStore.get();
+  const system = () => {
+    if (!synth) return;
     synth.cancel();
     const u = new SpeechSynthesisUtterance(t);
-    const { voiceURI, rate } = profileStore.get();
     const voice = (voiceURI && synth.getVoices().find((v) => v.voiceURI === voiceURI)) || bestVoice();
     if (voice) u.voice = voice;
     u.rate = rate || 1;
     own(u, 'message');
     synth.speak(u);
-  }
+  };
+  stopNeural();
+  if (isNeural(voiceURI)) {
+    // The on-device neural voice, once loaded. Until then (or if it fails) the system voice speaks at once.
+    synth?.cancel();
+    loadNeural().catch(() => {});
+    speakNeural(t, voiceURI.slice(NEURAL_PREFIX.length), rate || 1, { cachedOnly: urgent })
+      .then((ok) => ok || system())
+      .catch(() => system());
+  } else system();
   if (opts.record === false) return;
   addTurn({ who: 'me', text: t });
   if (opts.authored) remember(t);

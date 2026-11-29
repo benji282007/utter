@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { Source } from '../lib/ai';
+import { prepare } from '../lib/speech';
 
 export type SuggestState =
   | { kind: 'idle' }
@@ -36,6 +37,9 @@ export function Suggestions({
   /** Reply mode: label and colour each card by its role (yes / no / question / personal). */
   labels?: string[];
 }) {
+  useEffect(() => {
+    if (state.kind === 'ready') prepare(state.options);
+  }, [state]);
   useEffect(() => {
     if (state.kind !== 'ready') return;
     const onKey = (e: KeyboardEvent) => {
