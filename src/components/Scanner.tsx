@@ -74,7 +74,7 @@ export function Scanner() {
         return;
       }
       st.i = (st.i + 1) % l.length;
-      if (st.i === 0 && st.level === 'item' && ++st.loops > 1) {
+      if (st.i === 0 && st.level === 'item' && ++st.loops > 2) { // the first highlight counts as 1: allow two full passes
         st.level = 'group';
         st.i = 0;
         st.loops = 0;
