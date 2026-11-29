@@ -104,6 +104,8 @@ The routing is in [`src/lib/ai.ts`](src/lib/ai.ts). The private and shareable pr
 
 **Honest limits**
 
+- Masking catches the person's name and capitalised names and terms in Private facts (e.g. "Priya", "ALS"). A lowercase private detail such as "diabetes" is held back from the prompt's context, but if the person types that word it is sent as typed.
+
 - In Reply, the partner's words themselves go to the cloud when there's no on-device model. That's the request.
 - Speech recognition uses Chrome's on-device recognition when the language pack is installed. Otherwise the browser may send audio to Google's speech service, and the Reply screen says which happened.
 
