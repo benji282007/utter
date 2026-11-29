@@ -106,6 +106,6 @@ describe('mask (private words never reach the cloud)', () => {
     expect(g.publicPrompt).toContain('[private 1] pick up 5');
     expect(g.privatePrompt).toContain('priya pick up 5');
     expect(g.restore).toEqual({ '[private 1]': 'Priya' });
-    expect(g.heldBack.join(' ')).toContain('“Priya” sent as [private 1]');
+    expect(g.heldBack.join(' ')).toContain('“Priya” → sent only as [private 1]');
   });
 });

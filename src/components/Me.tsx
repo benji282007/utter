@@ -142,7 +142,13 @@ function SentDetail({ c }: { c: CallLog }) {
       {c.heldBack && c.heldBack.length > 0 && (
         <ul className="held">
           {c.heldBack.map((h) => (
-            <li key={h}><s>{h}</s> <span className="muted">kept on this device</span></li>
+            <li key={h}>
+              {h.includes(' → sent only as ') ? (
+                <>{h} <span className="muted">(masked)</span></>
+              ) : (
+                <><s>{h}</s> <span className="muted">kept on this device</span></>
+              )}
+            </li>
           ))}
         </ul>
       )}

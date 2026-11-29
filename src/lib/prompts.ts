@@ -104,7 +104,7 @@ function gated(task: GatedPrompt['task'], input: string, build: (ctx: string, in
   const pub = context(false);
   const restore: Record<string, string> = {};
   const maskedInput = mask(input, privateTerms(), restore);
-  const heldBack = [...pub.heldBack, ...Object.entries(restore).map(([token, term]) => `“${term}” sent as ${token}`)];
+  const heldBack = [...pub.heldBack, ...Object.entries(restore).map(([token, term]) => `“${term}” → sent only as ${token}`)];
   const keepTokens = Object.keys(restore).length
     ? `\nKeep any ${Object.keys(restore).join(', ')} placeholders exactly as written; they stand for private words.`
     : '';
