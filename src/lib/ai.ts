@@ -21,6 +21,7 @@ import {
 } from 'firebase/ai';
 import { config, getAIInstance } from './firebase';
 import { createStore, uid } from './store';
+import { PLAIN } from './prompts';
 
 export type DeviceStatus = 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported';
 export type Source = 'on_device' | 'in_cloud';
@@ -398,6 +399,7 @@ export type SelfTestRow = { path: string; mode: string; ok: boolean; source?: So
 
 const TEST_PROMPT =
   'They tapped these words: "want water cold". Write 3 short first-person sentences that mean exactly that. ' +
+  PLAIN +
   'Respond as JSON: {"options": ["...", "...", "..."]}';
 
 const cloudOnlyModel = () =>

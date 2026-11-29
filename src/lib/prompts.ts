@@ -117,6 +117,15 @@ function gated(task: GatedPrompt['task'], input: string, build: (ctx: string, in
   };
 }
 
+/**
+ * Small on-device models tend to embellish ("My throat is parched…"). People who use AAC want their own,
+ * ordinary words, so every sentence-writing prompt carries this rule and a worked example.
+ */
+export const PLAIN =
+  'Use plain, everyday spoken English, the way people actually talk. Do not add adjectives, feelings, reasons, ' +
+  'drama or details that were not in their words. Example: "need blanket" → "I need a blanket.", ' +
+  '"Can I have a blanket?", "Could you get me a blanket, please?" — not "I am freezing and desperately need warmth." ';
+
 export function expandPrompt(keywords: string): GatedPrompt {
   return gated(
     'expand',
@@ -127,6 +136,7 @@ export function expandPrompt(keywords: string): GatedPrompt {
       'Sentence 1 MUST be their own words in the same order with only the smallest grammar fixes ' +
       '(add only little words like a, the, is, to, some) — this keeps their own voice first. ' +
       'Sentences 2-4 may rephrase (polite request, question form, statement) but must keep the same meaning. ' +
+      PLAIN +
       'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
   );
 }
@@ -143,6 +153,7 @@ export function replyPrompt(partnerSaid: string): GatedPrompt {
       '4) a reply that uses only facts stated above about them — if none fit, "Let me think about that." ' +
       'If it is an open question (not yes/no), replies 1 and 2 must stay general ("Good, thanks." / "I’ll tell you in a moment.") ' +
       'and must not invent events, places, people or facts. ' +
+      PLAIN.replace(/Example:.*$/, '') +
       'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
   );
 }
@@ -151,6 +162,8 @@ export const SCENE_PROMPT =
   'This photo shows a place or thing in front of a person who cannot speak aloud. ' +
   'Make a communication board for this exact situation: a short title (2-4 words) and 10 phrases ' +
   'they would want to say here, first person, each under 8 words. ' +
-  'Name specific items you can read or see in the photo (dishes, products, signs, prices). ' +
+  'Name specific items you can read or see in the photo (dishes, products, signs). ' +
+  'Word each phrase the way a person would say it out loud, e.g. "I\u2019d like the soup, please." ' +
+  'Do not read out prices, except in a question about one ("How much is the soup?"). ' +
   'Include at least one request for help and one question. ' +
   'Respond as JSON: {"title": "...", "phrases": ["..."]}';
