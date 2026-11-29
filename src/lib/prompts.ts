@@ -45,8 +45,6 @@ function context(includePrivate: boolean): Ctx {
     else heldBack.push(`The last ${turns.length} lines of conversation`);
   }
 
-  const tone = toneStore.get().tone;
-  if (tone !== 'natural') lines.push(`Tone for this message: ${TONES[tone]}.`);
   return { text: lines.join('\n'), heldBack };
 }
 
@@ -57,6 +55,19 @@ export const TONES = {
   funny: 'light and funny, like a friend joking',
 } as const;
 export type Tone = keyof typeof TONES;
+
+// What each tone looks like, so the model actually changes the wording (a bare "tone: funny" hint was ignored).
+const TONE_HOW: Record<Exclude<Tone, 'natural'>, string> = {
+  polite: 'add please / thank you / would you mind, soft and warm. E.g. "Could I have a blanket, please? Thank you."',
+  urgent: 'very short and direct, say it matters now. E.g. "Blanket, now please." / "I need a blanket right away."',
+  funny: 'add a light, friendly joke or playful wording, still clearly asking for the same thing. E.g. "Blanket please — I\u2019m turning into an ice lolly."',
+};
+/** The selected tone as a firm instruction for the given sentences ('' for natural). */
+export function toneRule(which: string): string {
+  const tone = toneStore.get().tone;
+  if (tone === 'natural') return '';
+  return `TONE: ${which} MUST sound ${TONES[tone]} — ${TONE_HOW[tone]} Keep the same meaning. `;
+}
 
 const ROLE =
   'You help a person who cannot speak aloud say what THEY mean. Write in first person, plain everyday spoken English. ' +
@@ -122,8 +133,9 @@ function gated(task: GatedPrompt['task'], input: string, build: (ctx: string, in
  * ordinary words, so every sentence-writing prompt carries this rule and a worked example.
  */
 export const PLAIN =
-  'Use plain, everyday spoken English, the way people actually talk. Do not add adjectives, feelings, reasons, ' +
-  'drama or details that were not in their words. Example: "need blanket" → "I need a blanket.", ' +
+  'Use plain, everyday spoken English, the way people actually talk. Do not add facts, reasons or details that ' +
+  'were not in their words, and no flowery adjectives or drama — except what a TONE instruction asks for ' +
+  '(a funny tone may joke, an urgent one may sound urgent). Example (natural tone): "need blanket" → "I need a blanket.", ' +
   '"Can I have a blanket?", "Could you get me a blanket, please?" — not "I am freezing and desperately need warmth." ';
 
 export function expandPrompt(keywords: string): GatedPrompt {
@@ -137,6 +149,7 @@ export function expandPrompt(keywords: string): GatedPrompt {
       '(add only little words like a, the, is, to, some) — this keeps their own voice first. ' +
       'Sentences 2-4 may rephrase (polite request, question form, statement) but must keep the same meaning. ' +
       PLAIN +
+      toneRule('Sentences 2-4') +
       'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
   );
 }
@@ -153,7 +166,7 @@ export function replyPrompt(partnerSaid: string): GatedPrompt {
       '4) a reply that uses only facts stated above about them — if none fit, "Let me think about that." ' +
       'If it is an open question (not yes/no), replies 1 and 2 must stay general ("Good, thanks." / "I’ll tell you in a moment.") ' +
       'and must not invent events, places, people or facts. ' +
-      PLAIN.replace(/Example:.*$/, '') +
+      PLAIN.replace(/Example.*$/, '') +
       'Respond as JSON: {"options": ["...", "...", "...", "..."]}',
   );
 }

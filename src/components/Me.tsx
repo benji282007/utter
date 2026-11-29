@@ -368,7 +368,7 @@ export function Me() {
             </optgroup>
             <optgroup label="System voices">
             {vs
-              .filter((v) => v.lang.startsWith('en') && !isNoveltyVoice(v))
+              .filter((v, i, all) => v.lang.startsWith('en') && !isNoveltyVoice(v) && all.findIndex((w) => w.voiceURI === v.voiceURI) === i)
               .map((v) => (
                 <option key={v.voiceURI} value={v.voiceURI}>
                   {v.name} {v.localService ? '· offline' : ''}
