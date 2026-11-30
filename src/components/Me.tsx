@@ -272,6 +272,31 @@ export function Me() {
           Suggestions improve when Utter knows you. Details marked <b>Private</b> are only ever given to the on-device model and
           never leave this computer. <b>Shareable</b> details may be sent to the cloud when there is no on-device model.
         </p>
+        {!p.name.trim() && p.facts.length === 0 && (
+          <div className="example-cta">
+            <p className="hint">
+              New here? Load an example person to see privacy in action: then type <b>call priya tonight</b> in Talk and
+              check the Privacy ledger below.
+            </p>
+            <button
+              className="ghost"
+              onClick={() => {
+                update({
+                  name: 'Sam',
+                  facts: [
+                    { id: uid(), text: 'I have ALS', shareable: false },
+                    { id: uid(), text: 'My daughter is Priya', shareable: false },
+                    { id: uid(), text: 'I love Arsenal football club', shareable: true },
+                  ],
+                });
+                if (phrasesStore.get().items.length === 0)
+                  ['Can you adjust my pillow?', 'I need my medicine now.', 'Please call Priya.'].forEach((t) => addPhrase(t));
+              }}
+            >
+              Try an example person (Sam)
+            </button>
+          </div>
+        )}
         <label className="field">
           <span>My name</span>
           <input value={p.name} onChange={(e) => update({ name: e.target.value })} placeholder="e.g. Sam" />

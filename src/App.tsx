@@ -288,8 +288,8 @@ export default function App() {
 
   return (
     <div className="app">
-      <h1 className="sr-only">Utter — a voice for people who can’t speak aloud</h1>
       <header className="top">
+        <h1 className="sr-only">Utter — a voice for people who can’t speak aloud</h1>
         <div className="brand">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="28" height="28"><path d="M6 9a5 5 0 0 1 5-5h10a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-6l-6 5v-5a5 5 0 0 1-3-4.6z" fill="currentColor"/><path d="M12 12.5h8M12 16h5" stroke="var(--bg)" strokeWidth="2" strokeLinecap="round"/></svg>
@@ -312,7 +312,7 @@ export default function App() {
       <Scanner />
       {partner && <PartnerView text={partner.text} urgent={partner.urgent} onClose={closePartner} />}
 
-      <div className="speakbar" data-scan-group>
+      <div className="speakbar" role="region" aria-label="Speak bar" data-scan-group>
         <EmergencyButton onTrigger={emergency} />
         <label htmlFor="msg" className="sr-only">Message to speak</label>
         <textarea
@@ -353,7 +353,8 @@ export default function App() {
         </button>
       </div>
 
-      <nav className="tabs" role="tablist" aria-label="Sections" data-scan-group>
+      <nav aria-label="Sections">
+      <div className="tabs" role="tablist" aria-label="Sections" data-scan-group>
         {TABS.map((t, i) => (
           <button
             key={t.id}
@@ -373,6 +374,7 @@ export default function App() {
             {t.label}
           </button>
         ))}
+      </div>
       </nav>
 
       <main>

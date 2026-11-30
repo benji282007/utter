@@ -17,7 +17,9 @@ rates of around 8–15 words per minute, against roughly 130–200 for natural s
 and Alternative Communication*, 5th ed.). Conversations move on before a reply is ready. Dedicated devices and apps
 can cost hundreds to thousands of dollars.
 
-Cloud AI could help, but an AAC app hears everything a person says, all day: medical details, family matters,
+Language models can help: Google's SpeakFaster study found that expanding abbreviated input with a language model
+made text entry 29–60% faster for two users with ALS (Cai et al., *Nature Communications*, 2024). But an AAC app
+hears everything a person says, all day: medical details, family matters,
 arguments. Utter's answer is to keep anything personal on the device and send only what the person has said may be
 shared.
 
@@ -192,7 +194,8 @@ npm run build && npx firebase-tools deploy --only hosting,firestore:rules
 ## Testing the hybrid paths
 
 - **On-device**: Chrome with the flag on and the model downloaded. Badges show *On this device*.
-- **Cloud fallback**: any other browser. Badges show *Cloud*, and with Private details set, *private details held back*. Open Me → Privacy ledger → *What left this device* to see the exact prompt sent.
+- **Cloud fallback**: any other browser. Badges show *Cloud*, and with Private details set, *private details held back*.
+  To try it quickly, tap **Me → About me → Try an example person (Sam)**, then type `call priya tonight` in Talk. Open Me → Privacy ledger → *What left this device* to see the exact prompt sent.
 - **Offline**: turn off Wi-Fi after the first load. Quick phrases, My phrases, saved boards and speech keep working. With the on-device model, suggestions keep working too.
 
 ## License
