@@ -283,6 +283,7 @@ export function Me() {
               onClick={() => {
                 update({
                   name: 'Sam',
+                  sayAs: p.sayAs?.trim() ? p.sayAs : 'Priya = Preeya',
                   facts: [
                     { id: uid(), text: 'I have ALS', shareable: false },
                     { id: uid(), text: 'My daughter is Priya', shareable: false },
@@ -403,6 +404,16 @@ export function Me() {
           </select>
         </label>
         {isNeural(p.voiceURI) && <NeuralStatus />}
+        <label className="field stack">
+          <span>Say names like</span>
+          <textarea
+            rows={2}
+            value={p.sayAs ?? ''}
+            onChange={(e) => update({ sayAs: e.target.value })}
+            placeholder={'One per line, e.g.\nPriya = Preeya'}
+          />
+          <span className="muted">Fixes how the voice says a name or word. The text you see and send doesn’t change.</span>
+        </label>
         <label className="field">
           <span>Speed</span>
           <input type="range" min={0.6} max={1.6} step={0.1} value={p.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />

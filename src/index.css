@@ -331,7 +331,7 @@ ul.suggestions { list-style: none; margin: 0; padding: 0; }
 
 /* Places. */
 .tile-wrap { position: relative; display: flex; }
-.tile-wrap .tile { flex: 1; }
+.tile-wrap .tile { flex: 1; padding-right: 50px; overflow-wrap: anywhere; } /* room for the remove (×) button */
 .tile-x { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--field-line); background: var(--surface); font-size: 1.1rem; }
 .danger { border-color: #c8231b !important; color: #b3261e; }
 :root[data-theme='dark'] .danger { color: #ff8a80; }

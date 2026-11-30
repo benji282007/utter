@@ -7,7 +7,7 @@ import { addTurn, historyStore } from '../lib/store';
 import { Suggestions, type SuggestState } from './Suggestions';
 
 /** Holds the floor while you compose, so the conversation doesn't move on without you. */
-const HOLD = ['Hold on, I’m answering…', 'Sounds good', 'Can you repeat that?', 'Not right now', 'Ha! Good one'];
+export const HOLD = ['Hold on, I’m answering…', 'Sounds good', 'Can you repeat that?', 'Not right now', 'Ha! Good one'];
 
 /**
  * Either/or questions ("tea or coffee?", "the window or the quiet corner?") become one-tap answers

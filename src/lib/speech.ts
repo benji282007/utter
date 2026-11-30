@@ -1,4 +1,5 @@
 import { addTurn, historyStore, profileStore, remember, settingsStore } from './store';
+import { applySayAs } from './sayAs';
 import { NEURAL_PREFIX, isNeural, loadNeural, neuralSpeaking, prepareNeural, speakNeural, stopNeural } from './neuralVoice';
 
 export type SpeakOpts = {
@@ -26,8 +27,8 @@ const messagePlaying = () =>
 
 /** Prepares audio for phrases that may be spoken next (only with a natural on-device voice). */
 export function prepare(texts: string[]) {
-  const { voiceURI, rate } = profileStore.get();
-  if (isNeural(voiceURI)) prepareNeural(texts, voiceURI.slice(NEURAL_PREFIX.length), rate || 1);
+  const { voiceURI, rate, sayAs = '' } = profileStore.get();
+  if (isNeural(voiceURI)) prepareNeural(texts.map((t) => applySayAs(t, sayAs)), voiceURI.slice(NEURAL_PREFIX.length), rate || 1);
 }
 
 /**
@@ -38,9 +39,9 @@ export function initVoice(phrases: () => string[] = () => []) {
   if (!isNeural(profileStore.get().voiceURI)) return;
   loadNeural()
     .then(() => {
-      const { voiceURI, rate } = profileStore.get();
+      const { voiceURI, rate, sayAs = '' } = profileStore.get();
       // The emergency message is pinned so it is always ready; then quick replies and My phrases.
-      prepareNeural([settingsStore.get().emergencyText], voiceURI.slice(NEURAL_PREFIX.length), rate || 1, { pin: true });
+      prepareNeural([applySayAs(settingsStore.get().emergencyText, sayAs)], voiceURI.slice(NEURAL_PREFIX.length), rate || 1, { pin: true });
       prepare(phrases());
     })
     .catch(() => {});
@@ -88,11 +89,12 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
   const t = text.trim();
   if (!t) return;
   const synth = window.speechSynthesis;
-  const { voiceURI, rate } = profileStore.get();
+  const { voiceURI, rate, sayAs = '' } = profileStore.get();
+  const said = applySayAs(t, sayAs); // pronunciation fixes, audio only
   const system = () => {
     if (!synth) return;
     synth.cancel();
-    const u = new SpeechSynthesisUtterance(t);
+    const u = new SpeechSynthesisUtterance(said);
     const voice = (voiceURI && synth.getVoices().find((v) => v.voiceURI === voiceURI)) || bestVoice();
     if (voice) u.voice = voice;
     u.rate = rate || 1;
@@ -104,7 +106,7 @@ export function speak(text: string, startedAt?: number, opts: SpeakOpts = {}) {
     // The on-device neural voice, once loaded. Until then (or if it fails) the system voice speaks at once.
     synth?.cancel();
     loadNeural().catch(() => {});
-    speakNeural(t, voiceURI.slice(NEURAL_PREFIX.length), rate || 1, { cachedOnly: urgent })
+    speakNeural(said, voiceURI.slice(NEURAL_PREFIX.length), rate || 1, { cachedOnly: urgent })
       .then((ok) => ok || system())
       .catch(() => system());
   } else system();

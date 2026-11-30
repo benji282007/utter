@@ -36,6 +36,8 @@ export type Profile = {
   voiceURI: string;
   rate: number;
   style: string;
+  /** Pronunciation rules, one per line: "Priya = Preeya" (audio only). */
+  sayAs?: string;
 };
 
 export const profileStore = createStore<Profile>('utter.profile', {
@@ -203,7 +205,7 @@ export function importAll(json: string) {
         .slice(0, 100)
         .map((f: Fact) => ({ id: uniq(str(f.id, 40)), text: f.text.slice(0, 300), shareable: f.shareable === true }))
     : undefined;
-  const profile = defined({ name: str(pr.name, 80), voiceURI: str(pr.voiceURI, 300), rate: num(pr.rate, 0.6, 1.6), style: str(pr.style, 200), facts });
+  const profile = defined({ name: str(pr.name, 80), voiceURI: str(pr.voiceURI, 300), rate: num(pr.rate, 0.6, 1.6), style: str(pr.style, 200), sayAs: str(pr.sayAs, 2000), facts });
 
   const items = Array.isArray(d.phrases?.items)
     ? d.phrases.items

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Listen } from './components/Listen';
+import { HOLD, Listen } from './components/Listen';
 import { Me } from './components/Me';
 import { Places } from './components/Places';
 import { Scanner } from './components/Scanner';
@@ -210,7 +210,7 @@ export default function App() {
   }, [settings.dark]);
 
   // A chosen natural voice loads in the background; the alarm, quick replies and My phrases are prepared first.
-  useEffect(() => initVoice(() => [...QUICK.map((q) => q.t), ...phrasesStore.get().items.map((p) => p.text)]), []);
+  useEffect(() => initVoice(() => [...QUICK.map((q) => q.t), ...HOLD, ...phrasesStore.get().items.map((p) => p.text)]), []);
 
   const markStart = () => {
     if (startedAt.current === null) startedAt.current = Date.now();

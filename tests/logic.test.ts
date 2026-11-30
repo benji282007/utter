@@ -109,3 +109,15 @@ describe('mask (private words never reach the cloud)', () => {
     expect(g.heldBack.join(' ')).toContain('“Priya” → sent only as [private 1]');
   });
 });
+
+import { applySayAs } from '../src/lib/sayAs';
+
+describe('applySayAs (pronunciation, audio only)', () => {
+  it('replaces whole words case-insensitively and ignores bad lines', () => {
+    const rules = 'Priya = Preeya\nbad line\n = nothing\nALS = A L S';
+    expect(applySayAs('Please call Priya and priya’s friend.', rules)).toBe('Please call Preeya and Preeya’s friend.');
+    expect(applySayAs('I have ALS', rules)).toBe('I have A L S');
+    expect(applySayAs('Priyanka', rules)).toBe('Priyanka');
+    expect(applySayAs('unchanged', '')).toBe('unchanged');
+  });
+});
