@@ -4,7 +4,7 @@ import { Me } from './components/Me';
 import { Places } from './components/Places';
 import { Scanner } from './components/Scanner';
 import { QUICK, Talk } from './components/Talk';
-import { deviceStatus, type DeviceStatus } from './lib/ai';
+import { deviceStatus, warmDeviceModel, type DeviceStatus } from './lib/ai';
 import { isConfigured } from './lib/firebase';
 import { initVoice, setUrgent, speak, stopSpeech } from './lib/speech';
 import { addPhrase, phrasesStore, settingsStore } from './lib/store';
@@ -211,6 +211,11 @@ export default function App() {
 
   // A chosen natural voice loads in the background; the alarm, quick replies and My phrases are prepared first.
   useEffect(() => initVoice(() => [...QUICK.map((q) => q.t), ...HOLD, ...phrasesStore.get().items.map((p) => p.text)]), []);
+  // Load Gemini Nano into memory in the background (no-op when it isn't downloaded).
+  useEffect(() => {
+    const t = window.setTimeout(() => void warmDeviceModel(), 1500);
+    return () => clearTimeout(t);
+  }, []);
 
   const markStart = () => {
     if (startedAt.current === null) startedAt.current = Date.now();

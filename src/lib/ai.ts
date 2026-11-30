@@ -160,6 +160,23 @@ const sceneModel = () =>
     }),
   );
 
+let warmed = false;
+/**
+ * When Gemini Nano is already downloaded, one tiny private request at start-up loads it into memory, so the
+ * person's first real on-device request doesn't pay the start-up cost. Runs only on the device (never the cloud),
+ * once per page load, and is not recorded in the ledger.
+ */
+export async function warmDeviceModel() {
+  if (warmed) return;
+  warmed = true;
+  if ((await deviceStatus('text')) !== 'available') return;
+  try {
+    await privateModel().generateContent('Respond as JSON: {"options": ["OK", "OK", "OK"]}');
+  } catch {
+    /* warm-up is best effort */
+  }
+}
+
 /** Starts the on-device model download. Must be called from a user gesture. */
 export async function initializeDeviceModel(onProgress: (pct: number) => void) {
   await fastModel().initializeDeviceModel((v) => onProgress(Math.round(v * 100)));
