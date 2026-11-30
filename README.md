@@ -113,7 +113,9 @@ falling back to the cloud.
 
 <img src="docs/nano-selftest.png" width="520" alt="Self-test in Chrome with Gemini Nano: the private (ONLY_ON_DEVICE) and fast (PREFER_ON_DEVICE) paths ran on the device and answered 'I want cold water.'; the comparison and photo paths ran in the cloud.">
 
-*A real run in Chrome on a MacBook with Gemini Nano.*
+*A real run in Chrome on a MacBook with Gemini Nano, once the model was loaded: private 2.2 s and fast 1.9 s on the
+device, against 3.0 s in the cloud. The first on-device request after Chrome loads Nano takes longer (9–11 s here),
+so Utter loads it in the background when the page opens.*
 
 The routing is in [`src/lib/ai.ts`](src/lib/ai.ts). The private and shareable prompt versions are built in
 [`src/lib/prompts.ts`](src/lib/prompts.ts).
