@@ -4,6 +4,8 @@
 
 Live: **https://utter-aac.web.app** · Built for #BuildHybridAI 2026 with Firebase AI Logic hybrid inference.
 
+![Utter: tap a few words, say the whole sentence. A real self-test run shows the private and fast paths ran on Gemini Nano.](docs/hero.png)
+
 > Utter is a free, open-source prototype. It is **not a replacement for a clinically prescribed AAC system** or
 > an assessment by a speech-language pathologist.
 
@@ -21,8 +23,10 @@ shared.
 
 ## What it does
 
+![Tapping want, drink, water, cold gives four sentences; Sam checks the first and speaks it.](docs/talk.gif)
+
 - **Talk**
-  - Tap a few words. Utter suggests four short sentences that **keep the meaning of those words**: it changes only the phrasing, and never adds requests, facts or feelings the person didn't express.
+  - Tap a few words. Utter suggests four short sentences that **keep the meaning of those words**: the model is instructed to change only the phrasing and not to add requests, facts or feelings the person didn't express, and nothing is spoken until the person confirms.
   - Nothing is spoken until the person chooses. Tap a card to check or edit it in the speak bar, or press ▶ (or a number key 1–4) to say it now.
   - **Say as is** and Enter always speak exactly what was typed.
 - **Core vocabulary**
@@ -33,7 +37,7 @@ shared.
   - Utter listens to the conversation partner (or the partner types) and offers four colour-coded replies in a fixed order: Yes, No, Ask back, and one using only facts the person gave it.
   - **Hold the floor** phrases keep the person's turn while they compose.
   - Either/or questions ("tea or coffee?") become one-tap answers straight away, with no model needed.
-- **Places**: photograph a menu, pharmacy counter or ticket desk to get a board of phrases naming what's there. Remove any phrase before saving. Boards sync through Firestore and work offline.
+- **Places**: photograph a menu, pharmacy counter or ticket desk to get a board of phrases naming what's there. Remove any phrase before saving. Boards are saved to Firestore and cached for offline use; Backup moves them to another device.
 - **My phrases**: saved by the person, kept in the order they arrange, editable, and never re-sorted automatically.
 - **Help button**
   - It sits in the speak bar on every screen.
@@ -101,7 +105,12 @@ on the device and `responseSchema` in the cloud, with the same item limits.
 
 **Hybrid self-test** (Me tab): sends one fixed, non-private prompt down every path and shows where each really
 ran, with timings: `ONLY_ON_DEVICE`, `PREFER_ON_DEVICE`, `ONLY_IN_CLOUD`, plus a multimodal check that reads a
-generated menu image. It also works with Wi-Fi off.
+generated menu image. It also works with Wi-Fi off. Without a local model, the private path refuses instead of
+falling back to the cloud.
+
+<img src="docs/nano-selftest.png" width="520" alt="Self-test in Chrome with Gemini Nano: the private (ONLY_ON_DEVICE) and fast (PREFER_ON_DEVICE) paths ran on the device and answered 'I want cold water.'; the comparison and photo paths ran in the cloud.">
+
+*A real run in Chrome on a MacBook with Gemini Nano.*
 
 The routing is in [`src/lib/ai.ts`](src/lib/ai.ts). The private and shareable prompt versions are built in
 [`src/lib/prompts.ts`](src/lib/prompts.ts).
@@ -126,8 +135,9 @@ The interface was explored in **Google Stitch**: a "Warm Empathy" design system,
 We adopted its warm palette, the Fitzgerald colour coding, word chips, role-coloured reply cards, turn-holding
 reactions and either/or option detection.
 
-Four independent reviews then shaped the build: a hackathon judge, an AAC speech-language pathologist, a WCAG
-accessibility auditor and a senior engineer. That work led to:
+Structured design reviews then shaped the build, each against its own checklist: the hackathon's judging criteria,
+AAC clinical practice, WCAG accessibility and engineering quality. These were reviews of the design, not testing
+with AAC users, which is still to come. That work led to:
 
 - the meaning-preserving prompts;
 - the authored-only voice memory;
@@ -162,7 +172,9 @@ npm install
 npm run dev
 ```
 
-7. In Chrome, enable `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` and restart Chrome. Then open **Me → Download on-device model**.
+7. For Gemini Nano: in `chrome://flags`, enable **Prompt API** and **Prompt API Multimodal Input**, then relaunch
+   Chrome. Open **Me → Download on-device model**. The download is about 4 GB. Progress shows in
+   `chrome://on-device-internals` → Broker State; turn on internal debug pages in `chrome://chrome-urls` first.
 
 Unit tests (Vitest) cover the streaming parser, positional reply slots, either/or detection and backup
 validation:
